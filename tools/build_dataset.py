@@ -49,6 +49,25 @@ def sample_frames(video: Path, n: int) -> list[tuple[float, np.ndarray]]:
     return out
 
 
+def label_frame(teacher, keep: dict[int, int], frame: np.ndarray, ignore: list, imgsz: int, conf: float,
+                augment: bool = False) -> list[tuple[int, tuple[float, float, float, float], float, str]]:
+    """Etykiety nauczyciela dla klatki (z zamalowanymi strefami ignore): (klasa, xyxy, pewność, linia YOLO).
+
+    Pomija pojazdy, których punkt odniesienia (środek dolnej krawędzi) leży w strefie ignore."""
+    h, w = frame.shape[:2]
+    res = teacher.predict(frame, imgsz=imgsz, conf=conf, classes=list(keep), augment=augment, verbose=False)[0]
+    out = []
+    for (x1, y1, x2, y2), c, p in zip(res.boxes.xyxy.tolist(), res.boxes.cls.int().tolist(),
+                                      res.boxes.conf.tolist(), strict=True):
+        anchor = ((x1 + x2) / 2, y2)
+        if any(cv2.pointPolygonTest(poly, anchor, False) >= 0 for poly in ignore):
+            continue
+        cls = keep[c]
+        out.append((cls, (x1, y1, x2, y2), p,
+                    f"{cls} {(x1 + x2) / 2 / w:.6f} {(y1 + y2) / 2 / h:.6f} {(x2 - x1) / w:.6f} {(y2 - y1) / h:.6f}"))
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", default="data/dataset/traffic_v1")
@@ -88,17 +107,11 @@ def main() -> None:
                 ignore = [z.to_pixels(w, h) for z in cam.zones_of("ignore")]
                 for poly in ignore:
                     cv2.fillPoly(frame, [poly.astype(np.int32)], (114, 114, 114))   # szary jak wypełnienie letterbox YOLO
-                res = teacher.predict(frame, imgsz=args.imgsz, conf=args.conf, classes=list(keep), verbose=False)[0]
                 name = f"{video.stem}_{int(t * 10):06d}"
                 lines = []
-                for (x1, y1, x2, y2), c, p in zip(res.boxes.xyxy.tolist(), res.boxes.cls.int().tolist(),
-                                                  res.boxes.conf.tolist(), strict=True):
-                    anchor = ((x1 + x2) / 2, y2)
-                    if any(cv2.pointPolygonTest(poly, anchor, False) >= 0 for poly in ignore):
-                        continue
-                    cls = keep[c]
+                for cls, (x1, y1, x2, y2), p, line in label_frame(teacher, keep, frame, ignore, args.imgsz, args.conf):
                     stats[CLASSES[cls]] += 1
-                    lines.append(f"{cls} {(x1 + x2) / 2 / w:.6f} {(y1 + y2) / 2 / h:.6f} {(x2 - x1) / w:.6f} {(y2 - y1) / h:.6f}")
+                    lines.append(line)
                     if CLASSES[cls] in REVIEW:
                         pad = 0.25 * max(x2 - x1, y2 - y1)
                         crop = frame[max(0, int(y1 - pad)):int(y2 + pad), max(0, int(x1 - pad)):int(x2 + pad)]

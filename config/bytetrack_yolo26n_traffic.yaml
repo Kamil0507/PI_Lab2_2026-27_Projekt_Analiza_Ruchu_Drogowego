@@ -1,11 +1,13 @@
-# ByteTrack dla dotrenowanego modelu models/yolo26n_traffic.pt (wybierany automatycznie po nazwie modelu).
-# Ten model daje wyższe pewności, więc przy progach modelu COCO zakładał dużo krótkich torów.
-# Pomiar 60 s końcówek nagrań (tracker COCO → ten plik): Shibuya krótkie tory 36% → 8%,
-# Kauai 26% → 8%, Fresno 29% → 19%, Jackson 10% → 0%.
+# ByteTrack dla models/yolo26n_traffic.pt (model v2 z 18.12.2026) (wybierany automatycznie po nazwie modelu).
+# Progi jak dla v1 (siatka track_high 0.25–0.5 × new_track 0.45–0.75 dała najlepszy kompromis przy 0.4/0.65;
+# new_track 0.7–0.75 obcina krótkie tory, ale gubi pojazdy: Jackson 26 → 20), dłuższa pamięć zgubionego toru.
+# Pomiar 60 s końcówek nagrań (tools/eval_tracking.py, 18.12.2026), krótkie tory < 0,5 s / pojazdy GIS:
+#   v1 + bytetrack_yolo26n_traffic_v1.yaml: 14,6% / 166;  v2 + ten plik: 9,6% / 169
+#   (Shibuya 8% / 36, Kauai 5% / 37, Jackson 7% / 26, Fresno 13% / 70).
 tracker_type: bytetrack
 track_high_thresh: 0.4
 track_low_thresh: 0.1
 new_track_thresh: 0.65
-track_buffer: 60
+track_buffer: 90          # przetworzonych klatek (v1: 60) – mniej rozpadów torów w Fresno (16% → 13% krótkich)
 match_thresh: 0.8
 fuse_score: True

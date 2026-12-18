@@ -115,7 +115,13 @@ Ma trzy zakładki:
 - Zdarzenia: nowe zdarzenie pokazuje powiadomienie w rogu ekranu w kolorze poziomu zagrożenia.
   Do oceny zagrożenia liczą się pojazdy w otoczeniu zdarzenia (30% szerokości kadru), nie w całym kadrze.
 - Pasy: karty pasów i wykres **porównania pasów** w oknie 5 min / 15 min / 1 h / cała sesja
-  (pojazdy i płynność, w podpowiedzi średnia kolejka).
+  (pojazdy i płynność, w podpowiedzi średnia kolejka). Pojazd zalicza się do pasu dopiero wtedy, gdy przejedzie
+  nim w kierunku pasu co najmniej 40/1280 szerokości kadru. Pojazdy, które tylko zahaczają o krawędź pasu albo
+  na nim stoją, nie są liczone.
+- Udogodnienia: eksport danych do CSV (format Excela: średnik, przecinek dziesiętny), wskaźnik wydajności
+  (klatki/s i odrzucone klatki), pasek „brak połączenia z serwerem” z ponowieniem i powrotem do trwającej
+  sesji, ostrzeżenie przed utratą niezapisanych zmian stref i kalibracji. Wybrana zakładka, źródło, model
+  i co którą klatkę analizować są zapamiętywane w przeglądarce.
 - **Edytor stref**: rysowanie wielokątów myszką, przeciąganie i dodawanie wierzchołków,
   ustawianie kierunku strzałką, typ, nazwa i lokalizacja kamery. Pobiera nową klatkę ze źródła
   i zapisuje do `config/cameras/<id>.json`.
@@ -319,6 +325,29 @@ wyniki wpisujemy do tabeli poniżej.
 |---|---|---|---|
 | _do uzupełnienia_ | | | |
 
+### Błąd pomiarów względem odniesienia (18.12.2026)
+
+Zanim zespół policzy pojazdy ręcznie, zrobiono pomiar względem odniesienia oznaczonego wzrokowo przez model AI
+(`tools/eval_groundtruth.py`). Do oznaczania użyto obrazów szczelinowych (czas × linia) i klatek.
+Niepewność odniesienia to ok. ±2–3 pojazdy na fragment. Odniesienie
+(`data/ground_truth/`) jest lokalne, bo pochodzi z cudzych transmisji. Uruchomienie:
+`tools/run_video.py ... --stride 2 --tracks-out <plik>`, potem
+`tools/eval_measurement.py --camera <json> --truth <prefiks> --tracks v2=<plik>`.
+
+| Pomiar (model dotrenowany v2) | Kauai 108–288 s (89 pojazdów) | Shibuya 421–536 s (63 pojazdy) |
+|---|---|---|
+| Przejazdy przez linie: błąd sumy | **−4,5%** | **−14,3%** |
+| Wykryte pojazdy (czułość) / fałszywe | 95,5% / 0 | 84,1% / 1 |
+| Licznik pasów w GUI: błąd sumy | +9,0% | −15,9% |
+| Trafność klasy pojazdu | 100% (same osobowe) | 96,2% |
+| Relacje wlot → wylot (OD) | – | 71% wszystkich, 100% ustalonych |
+| Skala km/h i kolejek (okres pasów zebry) | – (brak kalibracji) | 0,0% średnio, maks. 5,7% |
+
+Dla porównania model COCO na Shibuyi gubił połowę pojazdów (−50,8%, OD 7%). Model v1 dawał −17,5% na Shibuyi
+i −7,9% na Kauai. Największe braki w Shibuyi są na wlocie S_IN i wylocie W_OUT przy dolnej krawędzi kadru. Pojazdy
+są tam zasłonięte i przecięte krawędzią obrazu. Chwilowa prędkość pojedynczego pojazdu (okno 1 s) ma szum
+o medianie 8% (ok. 1 km/h). Średnie prędkości pasa są dokładniejsze.
+
 ## Dotrenowanie modelu na naszych kamerach
 
 Model COCO nie zna naszych ujęć (widok z góry, noc, deszcz, nakładki) i ma klasy niedopasowane do analizy
@@ -366,6 +395,31 @@ zakładał za dużo krótkich torów. **Ograniczenia:** etykiety walidacyjne poc
 poprawionego ręcznie, a nie z pełnego ręcznego oznaczenia; motocykli w zbiorze prawie nie ma
 (1 przykład), więc model ich praktycznie nie wykrywa; noc i deszcz są reprezentowane słabo.
 Rzeczywistą poprawę liczenia trzeba potwierdzić ręcznym liczeniem (`tools/manual_count.py`).
+
+**Model v2 (18.12.2026)** – obecny `models/yolo26n_traffic.pt` z trackerem `config/bytetrack_yolo26n_traffic.yaml`.
+Poprzednia wersja to `models/yolo26n_traffic_v1.pt` z `config/bytetrack_yolo26n_traffic_v1.yaml`.
+Do zbioru v1 doszło 288 klatek:
+* z transmisji na żywo (`tools/grab_frames.py`): noc, mgła, świt, dzień,
+* z nagrań (`tools/extend_dataset.py`), wybrane tam, gdzie są ciężarówki i autobusy; bez klatek walidacyjnych v1
+  i ich sąsiedztwa.
+
+Klasy przejrzano ręcznie (407 wycinków). Usunięto fałszywe „autobusy” z barierki wiaduktu i wiaty w Shibuyi.
+Uczenie zaczęło się od wag v1 i trwało 40 epok, ok. 3 h na CPU:
+`tools/train_model.py train --base models/yolo26n_traffic.pt --out models/yolo26n_traffic_v2.pt --hsv-v 0.6 --cos-lr --close-mosaic 8`. Potem v1 przemianowano na `_v1`, a v2 na `yolo26n_traffic.pt`.
+
+| model (walidacja v1, 135 klatek) | mAP50 | mAP50-95 | car | bus | truck | błąd liczby pojazdów na klatkę |
+|---|---|---|---|---|---|---|
+| v1 | 0,555 | 0,438 | 0,63 | 0,73 | 0,39 | 19,8% |
+| v2 | **0,650** | **0,522** | 0,66 | 0,84 | 0,59 | **17,6%** |
+
+Wyniki v2:
+* Na 60 s końcówek (`tools/eval_tracking.py`) krótkich torów jest 9,6% zamiast 14,6%, a pojazdów 169 zamiast 166.
+  We Fresno krótkich torów jest 13% zamiast 22%.
+* Na klatkach z transmisji o innej porze dnia błąd liczby pojazdów spadł z 46% do 20%.
+* Na odniesieniu (sekcja „Weryfikacja z obserwacją”) przejazdy w Shibuyi mają błąd −14,3% (v1: −17,5%),
+  a w Kauai −4,5% (v1: −7,9%).
+
+Szybkość jest taka sama jak v1. Motocykli w danych nadal prawie nie ma.
 
 Wynik trafia do `models/yolo26n_traffic.pt` i pojawia się w GUI na liście modeli
 („YOLO26n dotrenowany na naszych kamerach”). Detektor wybiera klasy po nazwie, więc działa zarówno
@@ -422,11 +476,15 @@ Z kalibracją:
 Punkty współliniowe są odrzucane przy zapisie.
 
 **Stan na 18.12.2026: skalibrowana jest Shibuya**, pozostałe kamery nie. Kalibracja Shibuyi powstała z linii
-przejść dla pieszych w OpenStreetMap, dopasowanych do namalowanych zebr w kadrze (12 par, błąd średnio 0,4 m,
-maks. 1,1 m). Sprawdzenie niezależne od OSM: odstęp pasów zebry (w Japonii 45 cm + 45 cm, czyli 0,9 m)
-zmierzony po kalibracji wynosi 0,78–0,91 m, więc skala jest dokładna do ok. 10% – prędkości i kolejki w
-Shibuyi należy traktować jako przybliżone (±10%), najdokładniejsze w obrębie skrzyżowania, gorsze daleko w
-głębi kadru. Na nagraniu z 18.12.2026 wyloty mają medianę 19–27 km/h, a kolejki na wlotach sięgają ok. 40 m.
+przejść dla pieszych w OpenStreetMap, dopasowanych do namalowanych zebr w kadrze (12 par).
+maks. 1,1 m). Sprawdzenie niezależne od OSM: odstęp pasów zebry. W Japonii pas ma 45 cm i przerwa 45 cm,
+czyli okres wynosi 0,9 m. Po pierwszej kalibracji skala była zaniżona średnio o 10,6%, bo geometria OSM jest
+ściśnięta. Punkty terenowe przeskalowano więc o ×1,1186 względem środka (`tools/eval_speed.py zebra`). Teraz:
+* zebra wychodzi średnio z błędem 0,0% (|błąd| średnio 2,8%, maks. 5,7%),
+* błąd par kalibracji to średnio 0,47 m, maks. 1,2 m.
+
+Prędkości i kolejki w Shibuyi są więc dokładne do kilku procent. Najdokładniejsze są w obrębie skrzyżowania,
+gorsze daleko w głębi kadru.
 
 Kamery w USA są nagrywane w nocy i patrzą nisko, więc ich kalibrację powinna zrobić osoba znająca miejsce
 (najlepiej na zdjęciach z dnia i z ≥6 punktami). Niepewna kalibracja dawałaby wiarygodnie wyglądające,

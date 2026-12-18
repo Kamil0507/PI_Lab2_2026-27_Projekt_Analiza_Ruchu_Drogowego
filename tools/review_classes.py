@@ -41,8 +41,11 @@ def montage(ds: Path) -> None:
                 img = cv2.resize(img, (max(1, int(img.shape[1] * s)), max(1, int(img.shape[0] * s))))
                 y, x = (k // COLS) * (TILE + 22), (k % COLS) * TILE
                 sheet[y:y + img.shape[0], x:x + img.shape[1]] = img
-                cv2.putText(sheet, f"{r['id']} {r['conf']:.2f}", (x + 3, y + TILE + 16),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1)
+                # podpowiedź modelu v1 (extend_dataset.py), gdy inna niż klasa nauczyciela – na żółto
+                hint = r.get("v1")
+                text = f"{r['id']} {r['conf']:.2f}" + (f" v1:{hint}" if hint and hint != cls else "")
+                color = (0, 255, 255) if hint and hint != cls else (255, 255, 255)
+                cv2.putText(sheet, text, (x + 3, y + TILE + 16), cv2.FONT_HERSHEY_SIMPLEX, 0.4, color, 1)
             out = ds / "review" / f"montage_{cls}_{page // per + 1}.jpg"
             cv2.imwrite(str(out), sheet)
             print(out)

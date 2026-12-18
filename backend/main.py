@@ -74,6 +74,7 @@ MODEL_LABELS = {
     "yolo26n.pt": "YOLO26n (szybki)",
     "yolo26s.pt": "YOLO26s (dokładniejszy)",
     "models/yolo26n_traffic.pt": "YOLO26n dotrenowany na naszych kamerach",
+    "models/yolo26n_traffic_v1.pt": "YOLO26n dotrenowany – poprzednia wersja (v1)",
 }
 
 
