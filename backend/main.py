@@ -43,7 +43,13 @@ from traffic.detector import DetectorConfig
 from traffic.pipeline import Pipeline
 from traffic.render import draw
 from traffic.sources import resolve_source
-from traffic.zones import CameraConfig, is_valid_id
+from traffic.zones import (
+    CameraConfig,
+    Homography,
+    ZoneIndex,
+    homography_error,
+    is_valid_id,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 CAMERAS_DIR = ROOT / "config" / "cameras"
@@ -327,6 +333,26 @@ def put_camera(camera_id: str, cfg: CameraConfig):
         raise HTTPException(400, "camera_id w treści nie zgadza się z adresem")
     cfg.save(path)
     return cfg.model_dump()
+
+
+@app.post("/api/homography/check")
+def check_homography(h: Homography, camera_id: str | None = None):
+    """Błąd kalibracji [m] dla par punktów obraz ↔ mapa (przy 4 punktach zawsze 0 – dodaj więcej).
+
+    Z `camera_id`: dodatkowo strefy kamery (bez "ignore") przeliczone na mapę – podgląd,
+    czy pasy trafiają na jezdnie.
+    """
+    try:
+        out: dict[str, Any] = homography_error(h)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    if camera_id:
+        cam = _camera(camera_id).model_copy(update={"homography": h})
+        zi = ZoneIndex(cam, 1000, 1000)
+        out["zones"] = [{"id": z.id, "type": z.type,
+                         "polygon": [zi.to_geo((x * 1000, y * 1000)) for x, y in z.polygon]}
+                        for z in cam.zones if z.type != "ignore"]
+    return out
 
 
 @app.get("/api/cameras/{camera_id}/snapshot")

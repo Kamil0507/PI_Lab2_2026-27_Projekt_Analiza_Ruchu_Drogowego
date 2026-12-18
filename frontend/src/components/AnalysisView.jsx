@@ -250,8 +250,13 @@ function Lanes({ lanes, zones }) {
             </Typography>
             <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 0.75, textAlign: 'center' }}>
               <Kv value={l ? l.vehicles : '–'} label="na pasie" />
-              <Kv value={l ? l.queue : '–'} label="w kolejce" />
-              <Kv value={l?.avg_speed_px_s ?? '–'} label="px/s" />
+              {/* z kalibracją kamery: kolejka w metrach i prędkość w km/h */}
+              {l?.queue_m != null
+                ? <Kv value={`${l.queue_m} m`} label={`kolejka (${l.queue} poj.)`} />
+                : <Kv value={l ? l.queue : '–'} label="w kolejce" />}
+              {l?.avg_speed_kmh != null
+                ? <Kv value={l.avg_speed_kmh} label="km/h" />
+                : <Kv value={l?.avg_speed_px_s ?? '–'} label="px/s" />}
             </Box>
             <Tooltip title={`Płynność ${Math.round(fl * 100)}%`}>
               <LinearProgress variant="determinate" color={color} value={Math.max(4, Math.round(fl * 100))} sx={{ mt: 1.25 }} />

@@ -309,3 +309,23 @@ def test_history_sums_od_relations():
     rec = stats_store.session_record("a", "c", "live", 1000.0, {"series": [s]}, {}, od=od)
     assert stats_store.history([rec], 0, 5000, 60)["od"] == {"W_IN>N_OUT": 3, "N_IN>W_OUT": 1}
     assert stats_store.history([rec], 0, 1030, 60)["od"] == {"W_IN>N_OUT": 2, "N_IN>W_OUT": 1}
+
+
+def test_homography_check_endpoint(env):
+    client, _root = env
+    ok = {"image_points": [[0, 0], [1, 0], [1, 1], [0, 1], [0.5, 0.5]],
+          "geo_points": [[50.0005, 19.9993], [50.0005, 20.0007], [49.9995, 20.0007], [49.9995, 19.9993], [50.0, 20.0]]}
+    r = client.post("/api/homography/check", json=ok)
+    assert r.status_code == 200 and r.json()["points"] == 5 and r.json()["max_m"] < 1
+    line = {"image_points": [[0, 0], [0.1, 0.1], [0.2, 0.2], [0.3, 0.3]], "geo_points": ok["geo_points"][:4]}
+    assert client.post("/api/homography/check", json=line).status_code == 422   # walidacja modelu
+
+
+def test_homography_check_projects_camera_zones(env):
+    client, _root = env
+    h = {"image_points": [[0, 0], [1, 0], [1, 1], [0, 1], [0.5, 0.5]],
+         "geo_points": [[50.0005, 19.9993], [50.0005, 20.0007], [49.9995, 20.0007], [49.9995, 19.9993], [50.0, 20.0]]}
+    r = client.post("/api/homography/check?camera_id=cam1", json=h).json()
+    assert r["zones"] and all(len(z["polygon"]) >= 3 for z in r["zones"])
+    lat, lon = r["zones"][0]["polygon"][0]
+    assert 49.999 < lat < 50.001 and 19.999 < lon < 20.001

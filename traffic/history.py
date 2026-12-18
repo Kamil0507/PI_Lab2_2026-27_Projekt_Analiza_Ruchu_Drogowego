@@ -41,6 +41,17 @@ class Track:
     def speed(self, window_s: float = 1.0) -> float:
         return math.hypot(*self.velocity(window_s))
 
+    def speed_kmh(self, zones, window_s: float = 1.0) -> float | None:
+        """Prędkość [km/h] po jezdni – wymaga homografii kamery (None bez niej)."""
+        if len(self.points) < 2 or not zones.calibrated:
+            return None
+        t1, x1, y1 = self.points[-1]
+        for t0, x0, y0 in reversed(self.points):
+            if t1 - t0 >= window_s:
+                break
+        d = zones.distance_m((x0, y0), (x1, y1))
+        return d / (t1 - t0) * 3.6 if t1 > t0 else None
+
     def displacement(self, window_s: float) -> tuple[float, float]:
         if len(self.points) < 2:
             return (0.0, 0.0)

@@ -4,10 +4,12 @@ Wersja bazowa: liczba pojazdów na pasie, długość kolejki (pojazdy stojące
 lub wolne), średnia prędkość [px/s] i prosty wskaźnik płynności.
 Porównanie pasów w oknach czasowych: `series` – dla każdego pasa przedziały
 `bin_s` z liczbą pojazdów, średnią kolejką i płynnością (wykres w GUI, historia).
-Do rozwinięcia: kolejka w metrach (homografia).
+Z homografią kamery (punkty obraz ↔ mapa): prędkość w km/h, próg kolejki w km/h
+(niezależny od odległości od kamery) i długość kolejki w metrach.
 """
 from __future__ import annotations
 
+import math
 from collections import deque
 from typing import Any
 
@@ -22,9 +24,13 @@ class LaneModule(AnalysisModule):
 
     MAX_BINS = 240  # 4 h przy przedziałach 1-minutowych; starsze są w zapisanej historii (data/stats)
 
-    def __init__(self, zones, slow_speed_px_s: float = 15.0, smooth_frames: int = 15, bin_s: float = 60.0):
+    VEHICLE_LENGTH_M = 5.0   # długość kolejki = rozpiętość stojących pojazdów + jeden pojazd
+
+    def __init__(self, zones, slow_speed_px_s: float = 15.0, smooth_frames: int = 15, bin_s: float = 60.0,
+                 slow_speed_kmh: float = 5.0):
         super().__init__(zones)
         self.slow_speed = slow_speed_px_s
+        self.slow_kmh = slow_speed_kmh
         self.history = TrackHistory()
         self.lanes = zones.camera.zones_of("lane")
         self._buf = {z.id: deque(maxlen=smooth_frames) for z in self.lanes}
@@ -36,7 +42,7 @@ class LaneModule(AnalysisModule):
         self._bins: dict[int, dict[str, list]] = {}
 
     def on_frame(self, frame: FrameResult) -> list[Event]:
-        stats = {z.id: {"count": 0, "queue": 0, "speeds": []} for z in self.lanes}
+        stats = {z.id: {"count": 0, "queue": 0, "speeds": [], "kmh": [], "queued_m": []} for z in self.lanes}
         vehicles = self.counter.update(frame)
         b = int(frame.ts // self.bin_s)
         bins = self._bins.get(b)
@@ -54,19 +60,36 @@ class LaneModule(AnalysisModule):
                     if tr.span >= MIN_SPAN_S:
                         v = tr.speed(1.0)
                         s["speeds"].append(v)
-                        if v < self.slow_speed:
+                        kmh = tr.speed_kmh(self.zones, 1.0)
+                        # z homografią próg w km/h: w px/s daleki pojazd „stoi”, choć jedzie
+                        slow = kmh < self.slow_kmh if kmh is not None else v < self.slow_speed
+                        if kmh is not None:
+                            s["kmh"].append(kmh)
+                        if slow:
                             s["queue"] += 1
+                            if kmh is not None:
+                                s["queued_m"].append(self.zones.to_meters((x, y)))
                     if tr.track_id in vehicles:
                         self._passed[z.id].add(vehicles[tr.track_id])
                         bins[z.id][0].add(vehicles[tr.track_id])
         for zid, s in stats.items():
-            self._buf[zid].append((s["count"], s["queue"], sum(s["speeds"]) / len(s["speeds"]) if s["speeds"] else None))
+            self._buf[zid].append((s["count"], s["queue"], sum(s["speeds"]) / len(s["speeds"]) if s["speeds"] else None,
+                                   sum(s["kmh"]) / len(s["kmh"]) if s["kmh"] else None, self._queue_m(s["queued_m"])))
             if s["count"]:
                 acc = bins[zid]
                 acc[1] += s["queue"]
                 acc[2] += 1 - s["queue"] / s["count"]
                 acc[3] += 1
         return []
+
+    def _queue_m(self, pts: list[tuple[float, float]]) -> float | None:
+        """Długość kolejki [m]: największa odległość między stojącymi pojazdami + jeden pojazd."""
+        if not self.zones.calibrated:
+            return None
+        if not pts:
+            return 0.0
+        span = max((math.hypot(a[0] - b[0], a[1] - b[1]) for a in pts for b in pts), default=0.0)
+        return span + self.VEHICLE_LENGTH_M
 
     def series(self) -> dict[str, list[dict[str, Any]]]:
         """Pas -> przedziały czasu: pojazdy, średnia kolejka i płynność (w klatkach z ruchem na pasie)."""
@@ -91,14 +114,19 @@ class LaneModule(AnalysisModule):
             count = sum(b[0] for b in buf) / len(buf)
             queue = sum(b[1] for b in buf) / len(buf)
             speeds = [b[2] for b in buf if b[2] is not None]
+            kmh = [b[3] for b in buf if b[3] is not None]
+            qm = [b[4] for b in buf if b[4] is not None]
             out.append({
                 "lane_id": z.id,
                 "name": z.name,
                 "vehicles": round(count, 1),
                 "queue": round(queue, 1),
                 "avg_speed_px_s": round(sum(speeds) / len(speeds), 1) if speeds else None,
+                # z homografią kamery (inaczej None)
+                "avg_speed_kmh": round(sum(kmh) / len(kmh), 1) if kmh else None,
+                "queue_m": round(sum(qm) / len(qm), 1) if qm else None,
                 # 1 = płynnie, 0 = wszystko stoi
                 "fluidity": round(1 - queue / count, 2) if count > 0 else 1.0,
                 "total_vehicles": len(self._passed[z.id]),
             })
-        return {"lanes": out, "bin_s": self.bin_s, "series": self.series()}
+        return {"lanes": out, "bin_s": self.bin_s, "series": self.series(), "calibrated": self.zones.calibrated}

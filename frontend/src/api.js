@@ -10,7 +10,8 @@ async function req(method, url, body) {
     let msg = `${res.status} ${res.statusText}`
     try {
       const j = await res.json()
-      msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail)
+      msg = typeof j.detail === 'string' ? j.detail
+        : Array.isArray(j.detail) ? j.detail.map((d) => d.msg).join('; ') : JSON.stringify(j.detail)
     } catch { /* odpowiedź bez JSON */ }
     throw new Error(msg)
   }
@@ -25,6 +26,7 @@ export const api = {
   snapshotUrl: (id, v = 0) => `/api/cameras/${id}/snapshot?v=${v}`,
   videos: () => req('GET', '/api/videos'),
   models: () => req('GET', '/api/models'),
+  checkHomography: (id, h) => req('POST', `/api/homography/check?camera_id=${encodeURIComponent(id)}`, h),
   history: (id, params) => req('GET', `/api/cameras/${id}/history?${new URLSearchParams(params)}`),
   sessions: () => req('GET', '/api/sessions'),
   startSession: (body) => req('POST', '/api/sessions', body),

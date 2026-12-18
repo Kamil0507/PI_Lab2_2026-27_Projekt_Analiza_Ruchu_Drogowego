@@ -99,6 +99,7 @@ class Homography(BaseModel):
             raise ValueError("homography: tyle samo punktów obrazu i mapy")
         if len(self.image_points) < 4:
             raise ValueError("homography: potrzeba co najmniej 4 par punktów")
+        homography_matrix(self, 1000, 1000)   # punkty współliniowe / bez rozwiązania → błąd zapisu
         return self
 
 
@@ -174,9 +175,7 @@ class ZoneIndex:
         self._by_id = {z.id: z for z in camera.zones}
         self._H = None
         if camera.homography:
-            src = np.array([[x * width, y * height] for x, y in camera.homography.image_points], np.float32)
-            dst = np.array([[lon, lat] for lat, lon in camera.homography.geo_points], np.float32)
-            self._H, _ = cv2.findHomography(src, dst)
+            self._H, self._origin = homography_matrix(camera.homography, width, height)
 
     def zone(self, zone_id: str) -> Zone:
         return self._by_id[zone_id]
@@ -198,12 +197,71 @@ class ZoneIndex:
     def zones_at(self, point: tuple[float, float], type_: ZoneType | None = None) -> list[Zone]:
         return [z for z in self.camera.zones if (type_ is None or z.type == type_) and self.contains(z.id, point)]
 
+    @property
+    def calibrated(self) -> bool:
+        """Czy kamera ma homografię (punkty obraz ↔ mapa) – wtedy są metry i km/h."""
+        return self._H is not None
+
     def to_geo(self, point: tuple[float, float]) -> tuple[float, float] | None:
         """Piksel -> (lat, lon). None, jeśli kamera nie ma homografii."""
+        m = self.to_meters(point)
+        return None if m is None else from_local_m(m, self._origin)
+
+    def to_meters(self, point: tuple[float, float]) -> tuple[float, float] | None:
+        """Piksel -> (x na wschód, y na północ) w metrach od środka punktów kalibracji."""
         if self._H is None:
             return None
-        lon, lat = cv2.perspectiveTransform(np.array([[point]], np.float32), self._H)[0, 0]
-        return float(lat), float(lon)
+        x, y = cv2.perspectiveTransform(np.array([[point]], np.float64), self._H)[0, 0]
+        return float(x), float(y)
+
+    def distance_m(self, p1: tuple[float, float], p2: tuple[float, float]) -> float | None:
+        """Odległość na jezdni [m] między dwoma pikselami (None bez homografii)."""
+        a, b = self.to_meters(p1), self.to_meters(p2)
+        return None if a is None or b is None else math.hypot(a[0] - b[0], a[1] - b[1])
+
+
+# --- homografia: obraz (piksele) -> lokalny układ metryczny (wschód, północ) -----------------
+# Rzutowanie geo -> metry: lokalnie płaska Ziemia (równoodległościowe wokół środka punktów).
+# Na obszarze skrzyżowania (< 300 m) błąd tego przybliżenia to milimetry.
+_M_PER_DEG_LAT = 110_574.0
+_M_PER_DEG_LON_EQ = 111_320.0
+
+
+def to_local_m(lat: float, lon: float, origin: tuple[float, float]) -> tuple[float, float]:
+    lat0, lon0 = origin
+    return ((lon - lon0) * _M_PER_DEG_LON_EQ * math.cos(math.radians(lat0)), (lat - lat0) * _M_PER_DEG_LAT)
+
+
+def from_local_m(m: tuple[float, float], origin: tuple[float, float]) -> tuple[float, float]:
+    lat0, lon0 = origin
+    return lat0 + m[1] / _M_PER_DEG_LAT, lon0 + m[0] / (_M_PER_DEG_LON_EQ * math.cos(math.radians(lat0)))
+
+
+def homography_matrix(h: Homography, width: int, height: int) -> tuple[np.ndarray, tuple[float, float]]:
+    """Macierz obraz [px] -> metry oraz środek układu (lat, lon)."""
+    origin = (sum(p[0] for p in h.geo_points) / len(h.geo_points), sum(p[1] for p in h.geo_points) / len(h.geo_points))
+    src = np.array([[x * width, y * height] for x, y in h.image_points], np.float64)
+    dst = np.array([to_local_m(lat, lon, origin) for lat, lon in h.geo_points], np.float64)
+    # punkty prawie na jednej prostej nie wyznaczają płaszczyzny jezdni
+    for pts, unit in ((src / max(width, height), 1.0), (dst, 1.0)):
+        area = cv2.contourArea(cv2.convexHull(pts.astype(np.float32)))
+        span = float(np.ptp(pts, axis=0).max()) * unit
+        if span == 0 or area < 0.01 * span * span:
+            raise ValueError("homography: punkty leżą prawie na jednej prostej – rozłóż je po całej jezdni")
+    H, _ = cv2.findHomography(src, dst)
+    if H is None:
+        raise ValueError("homography: punkty nie wyznaczają rzutowania (współliniowe lub powtórzone)")
+    return H, origin
+
+
+def homography_error(h: Homography, width: int = 1000, height: int = 1000) -> dict[str, float]:
+    """Błąd kalibracji [m]: średni i największy rozjazd punktu obrazu po rzutowaniu od punktu mapy."""
+    H, origin = homography_matrix(h, width, height)
+    src = np.array([[[x * width, y * height]] for x, y in h.image_points], np.float64)
+    proj = cv2.perspectiveTransform(src, H)[:, 0]
+    errs = [math.hypot(px - gx, py - gy)
+            for (px, py), (gx, gy) in zip(proj, (to_local_m(la, lo, origin) for la, lo in h.geo_points), strict=True)]
+    return {"mean_m": round(sum(errs) / len(errs), 2), "max_m": round(max(errs), 2), "points": len(errs)}
 
 
 def angle_between(v1: tuple[float, float], v2: tuple[float, float]) -> float:

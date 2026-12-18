@@ -380,7 +380,50 @@ Wielokąty w `config/cameras/<id>.json` mają współrzędne znormalizowane (x/s
 - `intersection_box`: pole skrzyżowania; wykrywa długi postój.
 - `ignore`: obszar wykluczony z analizy (logo, zegar, reklama, droga poza skrzyżowaniem) – wykrycia w nim są odrzucane.
 - `traffic_levels` (opcjonalnie, w kamerze): progi natężenia [pojazdów/min] dla mapy, np. `[30, 60]`.
-- `homography` (opcjonalnie): ≥4 pary punktów obraz ↔ (lat, lon). Pozwala rzutować pozycje pojazdów na mapę.
+- `lane.role` (opcjonalnie): `in` / `out` / `both` – rola pasa w macierzy relacji. Domyślnie z nazwy:
+  `…_IN` (też `W_IN_2`) = wlot, `…_OUT` = wylot, inne (np. `N`, `R_NE`) = ramię dwukierunkowe.
+- `homography` (opcjonalnie): ≥4 pary punktów obraz ↔ (lat, lon) – ustawiane w zakładce **Kalibracja**.
+
+## Macierz relacji wlot → wylot
+
+Moduł `od` (`traffic/modules/od.py`) ustala dla każdego pojazdu, z którego wlotu na który wylot przejechał:
+wlot = pierwszy pas o roli wlotu na jego trasie, wylot = ostatni pas o roli wylotu (inny niż wlot).
+W środku skrzyżowania tor często się urywa (piesi, inne pojazdy zasłaniają auto), więc przejazd z samym
+wlotem i przejazd z samym wylotem, który zaczął się do 10 s później tam, dokąd mógł dojechać zgubiony pojazd
+(kierunek ±100°, prędkość zgodna z dotychczasową), są sklejane – GUI pokazuje, ile relacji powstało w ten sposób.
+Zawracania nie są sklejane. Przejazdy bez ustalonego wlotu lub wylotu są liczone osobno i nie są zgadywane.
+
+Macierz bieżącej sesji jest w zakładce „Mapa i statystyki”, a macierz za dowolny zakres – w historii natężenia.
+
+Pomiar na nagraniach z 18.12.2026 (odtworzenie zapisanych torów):
+
+| kamera | pełne relacje | w tym sklejone | tylko wlot / tylko wylot | pokrycie |
+|---|---|---|---|---|
+| Shibuya (10 min) | 50 | 19 | 90 / 142 | 18% |
+| Jackson | 34 | 1 | 13 / 5 | 65% |
+
+W Shibuyi tłum pieszych na skrzyżowaniu gubi większość pojazdów – macierz pokazuje proporcje relacji,
+a nie pełną liczbę pojazdów. Coldwater i Springboro mają strefy dwukierunkowe na krótkich odcinkach ramion,
+więc pełnych relacji jest tam bardzo mało – do poprawy w strefach (dłuższe pasy wlotów i wylotów).
+
+## Kalibracja kamery (homografia)
+
+Zakładka **Kalibracja**: klikasz punkt leżący na jezdni w kadrze, a potem ten sam punkt na mapie
+(narożniki przejść dla pieszych, końce linii, krawędzie wysepek). Z ≥4 par system liczy homografię
+obraz → teren i pokazuje:
+* błąd kalibracji w metrach (średni i największy rozjazd par; przy dokładnie 4 parach zawsze 0, więc dodaj 6–10),
+* strefy kamery przeliczone na mapę – pasy powinny leżeć na właściwych jezdniach.
+
+Z kalibracją:
+* pasy podają **prędkość w km/h** i **długość kolejki w metrach** (rozpiętość stojących pojazdów + 5 m),
+  a próg „stoi w kolejce” to 5 km/h zamiast pikseli na sekundę (daleki pojazd nie wygląda już na stojący),
+* pozycje pojazdów są rysowane na mapie w zakładce „Mapa i statystyki”.
+
+Punkty współliniowe są odrzucane przy zapisie. **Stan na 18.12.2026: żadna kamera nie jest jeszcze
+skalibrowana.** Próba kalibracji z OSM i zdjęć satelitarnych dała zbyt niepewne wyniki: w Shibuyi zdjęcia
+satelitarne są zacienione przez wieżowce, a kamery w USA są nisko i w nocy. Niepewna kalibracja dawałaby
+wiarygodnie wyglądające, ale błędne km/h, dlatego kalibrację powinna zrobić osoba znająca miejsce
+(najlepiej na zdjęciach z dnia i z ≥6 punktami).
 
 ## Licencja modelu
 

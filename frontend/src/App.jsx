@@ -5,6 +5,7 @@ import {
 import EditLocationAltIcon from '@mui/icons-material/EditLocationAlt'
 import InsightsIcon from '@mui/icons-material/Insights'
 import MapIcon from '@mui/icons-material/Map'
+import StraightenIcon from '@mui/icons-material/Straighten'
 import VideocamIcon from '@mui/icons-material/Videocam'
 import { api } from './api'
 import { useSession } from './useSession'
@@ -14,11 +15,13 @@ import AnalysisView from './components/AnalysisView'
 // mapa (Leaflet + Chart.js) i edytor stref ładowane dopiero po wejściu w zakładkę
 const GisView = lazy(() => import('./components/GisView'))
 const ZoneEditor = lazy(() => import('./components/ZoneEditor'))
+const CalibrationEditor = lazy(() => import('./components/CalibrationEditor'))
 
 const TABS = [
   { id: 'analysis', label: 'Analiza', icon: <InsightsIcon fontSize="small" /> },
   { id: 'gis', label: 'Mapa i statystyki', icon: <MapIcon fontSize="small" /> },
   { id: 'zones', label: 'Edytor stref', icon: <EditLocationAltIcon fontSize="small" /> },
+  { id: 'calib', label: 'Kalibracja', icon: <StraightenIcon fontSize="small" /> },
 ]
 
 function Loading({ text }) {
@@ -106,7 +109,7 @@ export default function App() {
         </Toolbar>
       </AppBar>
 
-      {tab !== 'zones' && camera && (
+      {!['zones', 'calib'].includes(tab) && camera && (
         <ControlBar camera={camera} session={live?.session} onStarted={setSid} onError={setError} />
       )}
 
@@ -124,6 +127,9 @@ export default function App() {
           {camera && tab === 'gis' && <GisView cameras={cameras} camera={camera} live={live} onSelect={setCameraId} />}
           {camera && tab === 'zones' && (
             <ZoneEditor key={camera.camera_id} camera={camera} onSaved={loadCameras} onError={setError} />
+          )}
+          {camera && tab === 'calib' && (
+            <CalibrationEditor key={camera.camera_id} camera={camera} onSaved={loadCameras} onError={setError} />
           )}
         </Suspense>
       </Box>
