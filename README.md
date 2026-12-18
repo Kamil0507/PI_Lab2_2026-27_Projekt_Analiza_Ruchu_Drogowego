@@ -419,11 +419,18 @@ Z kalibracją:
   a próg „stoi w kolejce” to 5 km/h zamiast pikseli na sekundę (daleki pojazd nie wygląda już na stojący),
 * pozycje pojazdów są rysowane na mapie w zakładce „Mapa i statystyki”.
 
-Punkty współliniowe są odrzucane przy zapisie. **Stan na 18.12.2026: żadna kamera nie jest jeszcze
-skalibrowana.** Próba kalibracji z OSM i zdjęć satelitarnych dała zbyt niepewne wyniki: w Shibuyi zdjęcia
-satelitarne są zacienione przez wieżowce, a kamery w USA są nisko i w nocy. Niepewna kalibracja dawałaby
-wiarygodnie wyglądające, ale błędne km/h, dlatego kalibrację powinna zrobić osoba znająca miejsce
-(najlepiej na zdjęciach z dnia i z ≥6 punktami).
+Punkty współliniowe są odrzucane przy zapisie.
+
+**Stan na 18.12.2026: skalibrowana jest Shibuya**, pozostałe kamery nie. Kalibracja Shibuyi powstała z linii
+przejść dla pieszych w OpenStreetMap, dopasowanych do namalowanych zebr w kadrze (12 par, błąd średnio 0,4 m,
+maks. 1,1 m). Sprawdzenie niezależne od OSM: odstęp pasów zebry (w Japonii 45 cm + 45 cm, czyli 0,9 m)
+zmierzony po kalibracji wynosi 0,78–0,91 m, więc skala jest dokładna do ok. 10% – prędkości i kolejki w
+Shibuyi należy traktować jako przybliżone (±10%), najdokładniejsze w obrębie skrzyżowania, gorsze daleko w
+głębi kadru. Na nagraniu z 18.12.2026 wyloty mają medianę 19–27 km/h, a kolejki na wlotach sięgają ok. 40 m.
+
+Kamery w USA są nagrywane w nocy i patrzą nisko, więc ich kalibrację powinna zrobić osoba znająca miejsce
+(najlepiej na zdjęciach z dnia i z ≥6 punktami). Niepewna kalibracja dawałaby wiarygodnie wyglądające,
+ale błędne km/h.
 
 ## Licencja modelu
 
