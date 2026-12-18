@@ -56,11 +56,15 @@ class DetectorConfig:
     imgsz: int = 640
     device: str | None = None           # None = auto (cpu / cuda:0)
     classes: dict[int, str] = field(default_factory=lambda: dict(VEHICLE_CLASSES))
-    # Wątki PyTorch na CPU. None = domyślne Ultralytics (liczba rdzeni logicznych - 1).
+    # Wątki PyTorch na CPU. None = domyślne Ultralytics (liczba rdzeni logicznych - 1),
+    # a przy ONNX Runtime – 1 (patrz VehicleTracker.torch_threads).
     threads: int | None = None
     # Szybszy ONNX Runtime zamiast PyTorch, gdy obok wag .pt leży aktualny plik .onnx.
     use_onnx: bool = True
 
+
+# liczba wątków PyTorch przed pierwszą zmianą (do przywrócenia dla modeli liczonych przez PyTorch)
+_DEFAULT_TORCH_THREADS: int | None = None
 
 Roi = tuple[float, float, float, float]   # (x1, y1, x2, y2) znormalizowane 0..1
 
@@ -112,6 +116,11 @@ class VehicleTracker:
         self._classes = list(self._names)
         self.roi = roi
         self.tracker = tracker_for(self.cfg.model, self.cfg.tracker)
+        # Z ONNX Runtime PyTorch robi już tylko przygotowanie obrazu (BGR→RGB, /255) i obróbkę wyniku –
+        # małe operacje, na których pula wątków OpenMP nic nie zyskuje, a jej aktywne czekanie zabiera
+        # rdzenie wątkom ONNX Runtime. Pomiar 18.12.2026 (Shibuya, yolo26n_traffic.onnx, obciążony CPU,
+        # 2 serie): 483/571 -> 334/387 ms na klatkę, czas CPU 638/685 -> 423/394 ms.
+        self.torch_threads = self.cfg.threads or (1 if self.engine == "onnx" else None)
 
     def _crop(self, frame: np.ndarray) -> tuple[np.ndarray, int, int, int]:
         """Wycinek do detekcji, jego przesunięcie (x, y) i rozmiar wejścia YOLO."""
@@ -146,11 +155,17 @@ class VehicleTracker:
             device=self.cfg.device,
             verbose=False,
         )
-        if self.cfg.threads and not self._threads_set:
-            # dopiero po 1. wywołaniu: Ultralytics ustawia liczbę wątków przy tworzeniu predyktora
+        if not self._threads_set:
+            # dopiero po 1. wywołaniu (predyktor już istnieje). Liczba wątków PyTorch jest wspólna
+            # dla całego procesu – sesja PyTorch po sesji ONNX wraca do domyślnej liczby wątków.
+            global _DEFAULT_TORCH_THREADS
             import torch
 
-            torch.set_num_threads(self.cfg.threads)
+            if _DEFAULT_TORCH_THREADS is None:
+                _DEFAULT_TORCH_THREADS = torch.get_num_threads()
+            want = self.torch_threads or _DEFAULT_TORCH_THREADS
+            if torch.get_num_threads() != want:
+                torch.set_num_threads(want)
             self._threads_set = True
         objects: list[TrackedObject] = []
         boxes = results[0].boxes

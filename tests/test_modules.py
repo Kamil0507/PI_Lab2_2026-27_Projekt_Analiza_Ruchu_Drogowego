@@ -292,3 +292,75 @@ def test_roi_from_zones_covers_zones_and_skips_ignore():
     assert (round(x1, 2), round(y1, 2), round(x2, 2), round(y2, 2)) == (0.15, 0.45, 0.65, 0.85)
     assert roi_from_zones(cam.model_copy(update={"crop_to_zones": False})) is None
     assert roi_from_zones(CameraConfig(camera_id="c", name="c")) is None
+
+
+def test_prediction_clipped_to_frame():
+    """Spec. 5.2c: predykcja w obrębie kadru – pojazd wyjeżdżający ma strzałkę do krawędzi obrazu."""
+    p = Pipeline(CameraConfig(camera_id="c", name="c"))
+    W, H = 640, 360
+    # 100 px/s w prawo; po 1 s pojazd jest 40 px od prawej krawędzi, horyzont 1,5 s = 150 px
+    for i in range(11):
+        x = 500 + 10 * i
+        p.process(FrameResult(frame_idx=i, ts=i / 10, width=W, height=H, objects=[
+            TrackedObject(track_id=1, cls="car", conf=0.9, bbox=(x - 20, 200, x + 20, 240))]))
+    pred = p.modules["prediction"]
+    tr = pred.snapshot()["tracks"][0]
+    assert tr["predicted"], "pojazd w kadrze ma predykcję"
+    assert all(0 <= x <= W and 0 <= y <= H for x, y in tr["predicted"])
+    assert tr["predicted"][-1][0] == pytest.approx(W, abs=0.2)   # kończy się na krawędzi
+    (_, _, end), = pred.paths()
+    assert end[0] == pytest.approx(W, abs=0.2)
+    # pojazd w środku kadru: pełny horyzont jak dotąd (3 punkty)
+    p2 = Pipeline(CameraConfig(camera_id="c", name="c"))
+    for i in range(11):
+        x = 100 + 10 * i
+        p2.process(FrameResult(frame_idx=i, ts=i / 10, width=W, height=H, objects=[
+            TrackedObject(track_id=1, cls="car", conf=0.9, bbox=(x - 20, 200, x + 20, 240))]))
+    assert len(p2.modules["prediction"].snapshot()["tracks"][0]["predicted"]) == 3
+
+
+def test_gis_long_session_memory_and_snapshot_bounded():
+    """Wielogodzinna sesja: zamknięte przedziały mają gotowe wiersze, a klasy dawnych pojazdów są zwalniane."""
+    from traffic.modules.gis import GisModule
+    from traffic.zones import ZoneIndex
+
+    cam = CameraConfig(camera_id="c", name="c")
+    g = GisModule(ZoneIndex(cam, 1000, 1000))
+    # co 10 s nowy pojazd widoczny 2 s, przez 2 godziny (720 pojazdów)
+    for i in range(7200 * 5):
+        t = i / 5
+        objs = [TrackedObject(track_id=int(t // 10) + 1, cls="car" if int(t // 10) % 3 else "bus",
+                              conf=0.9, bbox=(480, 480, 520, 520))] if t % 10 < 2 else []
+        g.on_frame(FrameResult(frame_idx=i, ts=t, width=1000, height=1000, objects=objs))
+    snap = g.snapshot()
+    assert snap["total_vehicles"] == 720
+    assert snap["total_by_class"] == {"car": 480, "bus": 240}
+    assert len(snap["series"]) == 120 and all(s["vehicles"] == 6 for s in snap["series"])
+    assert sum(s["by_class"].get("bus", 0) for s in snap["series"]) == 240
+    # w pamięci tylko ostatnie minuty, nie cała sesja
+    assert len(g._bins) <= g.FREEZE_BINS + 1 and len(g._cls_cache) < 30
+
+
+def test_resolution_change_after_reconnect_keeps_zone_scale():
+    """Po ponownym połączeniu strumień przychodzi w 640x360 zamiast 1280x720: pojazd trafia w ten sam pas."""
+    import numpy as np
+
+    from traffic.render import draw
+
+    cam = CameraConfig(camera_id="c", name="c", zones=[
+        Zone(id="LEFT", type="lane", polygon=[(0, 0), (0.5, 0), (0.5, 1), (0, 1)]),
+        Zone(id="RIGHT", type="lane", polygon=[(0.5, 0), (1, 0), (1, 1), (0.5, 1)]),
+    ])
+    p = Pipeline(cam)
+    for i in range(20):   # 1280x720, pojazd w lewej połowie (x = 400)
+        p.process(FrameResult(frame_idx=i, ts=i / 10, width=1280, height=720, objects=[
+            TrackedObject(track_id=1, cls="car", conf=0.9, bbox=(380, 300, 420, 340))]))
+    for i in range(20, 40):   # 640x360, ten sam punkt obrazu (x = 200)
+        p.process(FrameResult(frame_idx=i, ts=i / 10, width=640, height=360, objects=[
+            TrackedObject(track_id=1, cls="car", conf=0.9, bbox=(190, 150, 210, 170))]))
+    assert p.last_frame.width == 1280 and p.last_frame.objects[0].bbox == (380.0, 300.0, 420.0, 340.0)
+    lanes = {ln["lane_id"]: ln for ln in p.modules["lanes"].snapshot()["lanes"]}
+    assert lanes["LEFT"]["vehicles"] == 1 and lanes["RIGHT"]["vehicles"] == 0
+    # podgląd: mniejsza klatka jest skalowana do rozdzielczości wyników
+    vis = draw(np.zeros((360, 640, 3), np.uint8), p.last_frame, p)
+    assert vis.shape == (720, 1280, 3)

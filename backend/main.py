@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
+import os
 import threading
 import time
 import uuid
@@ -40,7 +42,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from traffic import stats_store
 from traffic.detector import DetectorConfig
-from traffic.pipeline import Pipeline
+from traffic.pipeline import STREAM_TIMEOUT_S, Pipeline
 from traffic.render import draw
 from traffic.sources import resolve_source
 from traffic.zones import (
@@ -80,6 +82,13 @@ def _engine(model: str) -> str:
     from traffic.detector import onnx_weights
 
     return "onnx" if onnx_weights(str(ROOT / model)) else "pytorch"
+
+
+def _model_path(model: str) -> str:
+    """Wagi względem katalogu projektu, nie bieżącego katalogu procesu: serwer uruchomiony
+    z innego miejsca nie zgubi models/*.pt (a Ultralytics nie próbowałby ich pobierać)."""
+    path = ROOT / model
+    return str(path) if path.is_file() else model
 
 
 def _available_models() -> list[str]:
@@ -124,6 +133,9 @@ class Session:
         self.viewers = 0
         self.reconnects = 0
         self._viewers_lock = threading.Lock()
+        # zapis statystyk wołają: wątek okresowy, żądanie historii i koniec sesji – po kolei, żeby
+        # starszy stan zapisany później nie nadpisał nowszego (np. końcowego po zatrzymaniu)
+        self._save_lock = threading.Lock()
         self.thread = threading.Thread(target=self._run, daemon=True)
         self._done = threading.Event()
 
@@ -135,19 +147,20 @@ class Session:
 
     def save_stats(self) -> None:
         """Zapis przedziałów GIS i pasów do historii (data/stats) – przetrwa restart serwera."""
-        gis = self.pipeline.module_snapshot("gis")
-        if not gis.get("series"):
-            return
-        rec = stats_store.session_record(
-            self.id, self.camera.camera_id, self.kind, self.started, gis, self.pipeline.module_snapshot("lanes"),
-            model=self.model, frames_processed=self.pipeline.frames_processed,
-            od=self.pipeline.module_snapshot("od"),
-            # nagrania nie gubią klatek; liczy się tylko odrzucanie na żywo
-            frames_dropped=self.pipeline.source_info.get("dropped", 0))
-        try:
-            stats_store.save(STATS_DIR, rec)
-        except OSError:
-            log.warning("Sesja %s: nie udało się zapisać statystyk", self.id, exc_info=True)
+        with self._save_lock:
+            gis = self.pipeline.module_snapshot("gis")
+            if not gis.get("series"):
+                return
+            rec = stats_store.session_record(
+                self.id, self.camera.camera_id, self.kind, self.started, gis, self.pipeline.module_snapshot("lanes"),
+                model=self.model, frames_processed=self.pipeline.frames_processed,
+                od=self.pipeline.module_snapshot("od"),
+                # nagrania nie gubią klatek; liczy się tylko odrzucanie na żywo
+                frames_dropped=self.pipeline.source_info.get("dropped", 0))
+            try:
+                stats_store.save(STATS_DIR, rec)
+            except OSError:
+                log.warning("Sesja %s: nie udało się zapisać statystyk", self.id, exc_info=True)
 
     def _saver(self) -> None:
         while not self._done.wait(STATS_SAVE_EVERY_S):
@@ -166,7 +179,10 @@ class Session:
         vis = draw(frame, fr, self.pipeline)
         ok, buf = cv2.imencode(".jpg", vis, [cv2.IMWRITE_JPEG_QUALITY, 70])
         if ok:
-            self.jpeg = buf.tobytes()
+            with self._viewers_lock:
+                # widz mógł się rozłączyć w trakcie kodowania – wtedy nie zostawiamy starej klatki
+                if self.viewers > 0:
+                    self.jpeg = buf.tobytes()
 
     def _run(self):
         if self.status == "starting":  # mogło już przyjść zatrzymanie
@@ -178,7 +194,7 @@ class Session:
             elif self.kind == "live":
                 self._run_live()
             else:
-                self.pipeline.run_video(self.source, DetectorConfig(model=self.model), stride=self.stride,
+                self.pipeline.run_video(self.source, DetectorConfig(model=_model_path(self.model)), stride=self.stride,
                                         realtime=True, on_frame=self._on_frame)
             self.status = "stopped" if self.pipeline.stop_flag.is_set() else "finished"
         except ValidationError:
@@ -196,7 +212,7 @@ class Session:
         biegnie dalej od startu sesji – statystyki i historia są ciągłe mimo przerw."""
         t0 = time.monotonic()
         fails = 0
-        cfg = DetectorConfig(model=self.model)
+        cfg = DetectorConfig(model=_model_path(self.model))
         while not self.pipeline.stop_flag.is_set():
             before = self.pipeline.frames_processed
             last = self.pipeline.last_frame
@@ -284,7 +300,10 @@ def _camera(camera_id: str) -> CameraConfig:
 
 def _data_file(rel: str, base: Path, suffixes: tuple[str, ...]) -> str:
     """Ścieżka pliku z danymi – tylko wewnątrz `base` i o dozwolonym rozszerzeniu."""
-    path = (ROOT / rel).resolve()
+    try:
+        path = (ROOT / rel).resolve()
+    except (OSError, ValueError) as e:   # znak NUL, niepoprawna nazwa w Windows
+        raise HTTPException(400, "Niepoprawna ścieżka pliku") from e
     if not path.is_relative_to(base.resolve()) or path.suffix.lower() not in suffixes:
         raise HTTPException(400, f"Dozwolone są tylko pliki {', '.join(suffixes)} z {base.relative_to(ROOT).as_posix()}/")
     if not path.is_file():
@@ -349,10 +368,24 @@ def check_homography(h: Homography, camera_id: str | None = None):
     if camera_id:
         cam = _camera(camera_id).model_copy(update={"homography": h})
         zi = ZoneIndex(cam, 1000, 1000)
-        out["zones"] = [{"id": z.id, "type": z.type,
-                         "polygon": [zi.to_geo((x * 1000, y * 1000)) for x, y in z.polygon]}
-                        for z in cam.zones if z.type != "ignore"]
+        out["zones"] = []
+        for z in cam.zones:
+            if z.type == "ignore":
+                continue
+            geo = [zi.to_geo((x * 1000, y * 1000)) for x, y in z.polygon]
+            # wierzchołki za horyzontem nie mają położenia na mapie – pomijamy je i zaznaczamy to
+            out["zones"].append({"id": z.id, "type": z.type, "polygon": [g for g in geo if g is not None],
+                                 "beyond_horizon": any(g is None for g in geo)})
     return out
+
+
+def _open_capture(source: str) -> cv2.VideoCapture:
+    """Strumień z limitem czasu otwarcia/odczytu – zawieszone źródło nie blokuje wątku serwera na zawsze."""
+    if "://" in source:
+        ms = STREAM_TIMEOUT_S * 1000
+        return cv2.VideoCapture(source, cv2.CAP_FFMPEG,
+                                [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, ms, cv2.CAP_PROP_READ_TIMEOUT_MSEC, ms])
+    return cv2.VideoCapture(source)
 
 
 @app.get("/api/cameras/{camera_id}/snapshot")
@@ -372,15 +405,25 @@ def refresh_snapshot(camera_id: str):
     last_err = "brak obrazu"
     for _ in range(3):
         try:
-            cap = cv2.VideoCapture(resolve_source(src))
+            cap = _open_capture(resolve_source(src))
         except Exception as e:  # noqa: BLE001 – yt-dlp zgłasza różne wyjątki (transmisja offline itp.)
             last_err = str(e)[:200]
             time.sleep(2)
             continue
-        ok, frame = cap.read()
-        cap.release()
-        if ok:
-            cv2.imwrite(str(_camera_path(camera_id, ".jpg")), frame)
+        try:
+            ok, frame = cap.read()
+        finally:
+            cap.release()
+        if ok and frame is not None and frame.size:
+            # imencode + zamiana pliku: zapis atomowy (GET nie dostanie połowy JPG)
+            # i działa też ze ścieżką z polskimi znakami (cv2.imwrite w Windows jej nie zapisze)
+            enc_ok, buf = cv2.imencode(".jpg", frame)
+            if not enc_ok:
+                raise HTTPException(500, "Nie udało się zakodować klatki")
+            path = _camera_path(camera_id, ".jpg")
+            tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:6]}.tmp")
+            tmp.write_bytes(buf.tobytes())
+            os.replace(tmp, path)
             return {"width": frame.shape[1], "height": frame.shape[0]}
         time.sleep(2)
     raise HTTPException(502, f"Nie udało się pobrać klatki ze źródła: {last_err}")
@@ -394,6 +437,8 @@ def camera_history(camera_id: str, hours: float = Query(24, gt=0, le=24 * 366), 
     _camera_path(camera_id, ".json")  # walidacja identyfikatora
     if bin_s not in stats_store.ALLOWED_BINS:
         raise HTTPException(400, f"Dozwolone przedziały [s]: {', '.join(map(str, stats_store.ALLOWED_BINS))}")
+    if not all(v is None or math.isfinite(v) for v in (t_from, t_to)):
+        raise HTTPException(400, "Zakres czasu musi być liczbą skończoną")
     kind_list = tuple(k for k in kinds.split(",") if k in stats_store.KINDS) or ("live",)
     t_to = t_to if t_to is not None else time.time()
     t_from = t_from if t_from is not None else t_to - hours * 3600

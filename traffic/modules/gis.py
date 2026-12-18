@@ -10,7 +10,7 @@ od typu drogi, zapis do bazy.
 """
 from __future__ import annotations
 
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from typing import Any
 
 from ..contracts import Event, FrameResult
@@ -39,6 +39,13 @@ class GisModule(AnalysisModule):
         self._class_votes: dict[int, Counter] = defaultdict(Counter)
         self._last_seen: dict[int, float] = {}     # tylko pojazdy z ostatnich bin_s (okno przesuwne)
         self._cls_cache: dict[int, str] = {}       # klasa pojazdów, które zniknęły – bez ponownego liczenia głosów
+        self._cache_order: deque[tuple[float, int]] = deque()   # (ostatnia obserwacja, pojazd) – do zwalniania
+        # Zakończone przedziały (starsze niż FREEZE_BINS): gotowy wiersz szeregu zamiast zbioru pojazdów.
+        # Snapshot (co 0,5 s, pod blokadą wątku analizy) nie przelicza wtedy klas wszystkich pojazdów
+        # z całej sesji – w 4-godzinnej sesji trwał ~40 ms i rósł z każdą minutą.
+        self._frozen: dict[int, dict[str, Any]] = {}
+        self._final_by_class: Counter = Counter()  # klasy pojazdów spoza okna (suma od startu)
+        self._n_final = 0
         self._first_bin: int | None = None
         self._positions: list[dict[str, Any]] = []
         self._last_ts = 0.0
@@ -64,10 +71,35 @@ class GisModule(AnalysisModule):
         # pojazdy spoza okna: klasa zostaje ustalona na stałe, głosy i czas ostatniej obserwacji
         # są zwalniane – w wielogodzinnej sesji słowniki nie rosną, a snapshot nie zwalnia
         for v in [v for v, t in self._last_seen.items() if frame.ts - t > self.bin_s]:
-            del self._last_seen[v]
-            self._cls_cache[v] = self._cls(v)
+            cls = self._cls(v)
+            self._cache_order.append((self._last_seen.pop(v), v))
+            self._cls_cache[v] = cls
+            self._final_by_class[cls] += 1
+            self._n_final += 1
             del self._class_votes[v]
+        self._freeze(b)
         return []
+
+    # przedział jest zamykany na stałe po tylu kolejnych przedziałach: jego pojazdy zniknęły
+    # już z okna (ostatnia obserwacja + bin_s), więc ich klasa jest ustalona
+    FREEZE_BINS = 3
+
+    def _freeze(self, current_bin: int) -> None:
+        for k in [k for k in self._bins if k <= current_bin - self.FREEZE_BINS]:
+            self._frozen[k] = self._row(k, self._bins.pop(k))
+        # klasa zamrożonego pojazdu nie jest już potrzebna (jego przedziały mają gotowe wiersze)
+        limit = self._last_ts - self.FREEZE_BINS * self.bin_s
+        while self._cache_order and self._cache_order[0][0] < limit:
+            _, v = self._cache_order.popleft()
+            self._cls_cache.pop(v, None)
+
+    def _row(self, b: int, ids) -> dict[str, Any]:
+        return {
+            "t_start": b * self.bin_s,
+            "t_end": (b + 1) * self.bin_s,
+            "vehicles": len(ids),
+            "by_class": dict(Counter(self._cls(t) for t in ids)),
+        }
 
     def level(self, count: int) -> str:
         lo, mid = self.thresholds
@@ -105,16 +137,8 @@ class GisModule(AnalysisModule):
 
     def snapshot(self) -> dict[str, Any]:
         cam = self.zones.camera
-        series = [
-            {
-                "t_start": b * self.bin_s,
-                "t_end": (b + 1) * self.bin_s,
-                "vehicles": len(ids),
-                "by_class": dict(Counter(self._cls(t) for t in ids)),
-            }
-            # także minuty bez pojazdów (0) – inaczej wykres zlepia przedziały sąsiadujące z luką
-            for b, ids in ((b, self._bins.get(b, ())) for b in self._bin_range())
-        ]
+        # także minuty bez pojazdów (0) – inaczej wykres zlepia przedziały sąsiadujące z luką
+        series = [self._frozen.get(b) or self._row(b, self._bins.get(b, ())) for b in self._bin_range()]
         current = self.current_count()
         return {
             "camera": {
@@ -127,8 +151,8 @@ class GisModule(AnalysisModule):
             "thresholds_calibrated": self.calibrated,
             "current_level": self.level(current),
             "current_vehicles": current,
-            "total_vehicles": len(self._class_votes) + len(self._cls_cache),
-            "total_by_class": dict(Counter(self._cls_cache.values()) + Counter(self._cls(t) for t in self._class_votes)),
+            "total_vehicles": len(self._class_votes) + self._n_final,
+            "total_by_class": dict(self._final_by_class + Counter(self._cls(t) for t in self._class_votes)),
             "series": series,
             "positions": self._positions,
         }

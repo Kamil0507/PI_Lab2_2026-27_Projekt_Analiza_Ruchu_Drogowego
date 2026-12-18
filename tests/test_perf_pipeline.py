@@ -2,6 +2,7 @@
 leniwy snapshot predykcji, rysowanie z buforowaną warstwą stref."""
 from __future__ import annotations
 
+from itertools import pairwise
 from pathlib import Path
 
 import cv2
@@ -166,5 +167,11 @@ def test_stream_burst_is_paced(monkeypatch):
     for idx, ts, _ in iter_frames("https://example.test/live", 1, info=info):
         got.append(idx)
         time.sleep(0.1)  # analiza 10 kl/s
-    assert time.monotonic() - t0 > 1.5           # 2 s strumienia nie przeleciało w ułamku sekundy
-    assert len(got) >= 15                         # bez wyrównania: 1–2 klatki, reszta odrzucona
+    elapsed = time.monotonic() - t0
+    assert elapsed > 1.5                          # 2 s strumienia nie przeleciało w ułamku sekundy
+    # Bez wyrównania cały segment trafia do kolejki naraz i analiza dostaje 1–2 klatki.
+    # Z wyrównaniem – mniej więcej co obrót pętli analizy (~10 kl/s, ~20 klatek). Próg z zapasem:
+    # pod obciążeniem CPU sleep(0.1) trwa dłużej i obrotów pętli jest mniej (bywało 11–14).
+    assert len(got) >= 6
+    # klatki rozłożone po całym segmencie, nie tylko początek i koniec
+    assert max(b - a for a, b in pairwise(got)) <= 25

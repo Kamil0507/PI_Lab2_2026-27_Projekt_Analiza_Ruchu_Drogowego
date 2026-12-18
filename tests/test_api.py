@@ -36,7 +36,13 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "VIDEOS_DIR", videos)
     monkeypatch.setattr(main, "SESSIONS", {})
     monkeypatch.setattr(main, "STATS_DIR", tmp_path / "data" / "stats")
-    return TestClient(main.app), tmp_path
+    yield TestClient(main.app), tmp_path
+    # sesje z tego testu nie mogą dalej działać i zapisywać statystyk do katalogu następnego testu
+    for s in list(main.SESSIONS.values()):
+        s.stop()
+    for s in list(main.SESSIONS.values()):
+        if s.thread.is_alive():
+            s.thread.join(timeout=10)
 
 
 def test_put_camera_rejects_path_traversal(env):
@@ -329,3 +335,71 @@ def test_homography_check_projects_camera_zones(env):
     assert r["zones"] and all(len(z["polygon"]) >= 3 for z in r["zones"])
     lat, lon = r["zones"][0]["polygon"][0]
     assert 49.999 < lat < 50.001 and 19.999 < lon < 20.001
+
+
+def test_history_rejects_nan_range(env):
+    client, _ = env
+    for params in ({"from": "nan"}, {"to": "nan"}, {"from": "0", "to": "inf"}):
+        assert client.get("/api/cameras/cam1/history", params=params).status_code == 400
+
+
+def test_null_byte_in_path_is_client_error(env):
+    client, _ = env
+    r = client.post("/api/sessions", json={"camera_id": "cam1", "replay": "data/out/\x00t.tracks.jsonl"})
+    assert r.status_code in (400, 404)   # błąd klienta, nie 500
+
+
+def test_concurrent_stats_saves_keep_latest(env):
+    """Zapis okresowy, żądanie historii i zapis końcowy naraz: bez błędów, bez plików .tmp, ostatni stan wygrywa."""
+    import threading
+
+    _, root = env
+    s = main.Session("conc", main._camera("cam1"), None, str(root / "data" / "out" / "t.tracks.jsonl"))
+    s.pipeline.replay(s.replay)
+    errors = []
+
+    def worker():
+        try:
+            for _ in range(20):
+                s.save_stats()
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    threads = [threading.Thread(target=worker) for _ in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    d = root / "data" / "stats" / "cam1"
+    assert not errors
+    assert [p.name for p in d.iterdir()] == ["conc.json"]
+    assert json.loads((d / "conc.json").read_text(encoding="utf-8"))["series"][0]["vehicles"] == 1
+
+
+def test_refresh_snapshot_from_video_is_atomic(env):
+    import cv2
+    import numpy as np
+
+    client, root = env
+    video = root / "data" / "videos" / "v.mp4"
+    w = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"mp4v"), 10, (64, 48))
+    for _ in range(5):
+        w.write(np.full((48, 64, 3), 120, np.uint8))
+    w.release()
+    cfg = json.loads((root / "config" / "cameras" / "cam1.json").read_text(encoding="utf-8"))
+    cfg["source"] = "data/videos/v.mp4"
+    (root / "config" / "cameras" / "cam1.json").write_text(json.dumps(cfg), encoding="utf-8")
+    r = client.post("/api/cameras/cam1/snapshot")
+    assert r.status_code == 200 and r.json() == {"width": 64, "height": 48}
+    files = sorted(p.name for p in (root / "config" / "cameras").iterdir())
+    assert files == ["cam1.jpg", "cam1.json"]
+    assert client.get("/api/cameras/cam1/snapshot").content[:2] == b"\xff\xd8"
+
+
+def test_model_path_is_relative_to_project_not_cwd(env, monkeypatch, tmp_path_factory):
+    _, root = env
+    (root / "models").mkdir()
+    (root / "models" / "own.pt").write_bytes(b"x")
+    monkeypatch.chdir(tmp_path_factory.mktemp("elsewhere"))
+    assert main._model_path("models/own.pt") == str(root / "models" / "own.pt")
+    assert main._model_path("yolo26n.pt") == "yolo26n.pt"   # brak pliku: Ultralytics pobierze wagi

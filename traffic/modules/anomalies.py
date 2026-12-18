@@ -78,6 +78,8 @@ class AnomalyModule(AnalysisModule):
         close_grace_s: float = 1.0,
         stopped_speed_px_s: float = 8.0,
         nearby_frac: float = 0.3,
+        wrong_way_min_m: float = 2.0,
+        stopped_speed_kmh: float = 3.0,
     ):
         super().__init__(zones)
         self.wrong_way_angle = wrong_way_angle
@@ -87,6 +89,10 @@ class AnomalyModule(AnalysisModule):
         self.close_grace_s = close_grace_s         # jak długo bez potwierdzenia, zanim zamkniemy
         self.block_min_s = block_min_s
         self.stopped_speed = stopped_speed_px_s
+        # Z homografią progi w jednostkach jezdni: w pikselach daleki pojazd przesuwa się mało
+        # (fałszywy „postój”, przeoczona jazda pod prąd), a bliski dużo (fałszywe alarmy z drgań ramki).
+        self.wrong_way_min_m = wrong_way_min_m
+        self.stopped_kmh = stopped_speed_kmh
         # "otoczenie" zdarzenia (specyfikacja 5.1): pojazdy w promieniu tej części szerokości kadru
         self.nearby_px = nearby_frac * max(zones.width, zones.height)
         self.history = TrackHistory()
@@ -109,7 +115,7 @@ class AnomalyModule(AnalysisModule):
             _, x, y = tr.points[-1]
             # --- jazda pod prąd ---
             dx, dy = tr.displacement(self.wrong_way_window_s)
-            if (dx * dx + dy * dy) ** 0.5 >= self.wrong_way_min_px:
+            if self._moved_enough(tr, dx, dy):
                 for z in self.zones.zones_at((x, y)):
                     if z.direction and angle_between((dx, dy), z.direction) > self.wrong_way_angle:
                         key = ("wrong_way", tr.track_id, z.id)
@@ -126,7 +132,7 @@ class AnomalyModule(AnalysisModule):
             for z in self.zones.zones_at((x, y), "intersection_box"):
                 k = (tr.track_id, z.id)
                 stop_seen.add(k)
-                if tr.speed(1.0) < self.stopped_speed:
+                if self._stopped(tr):
                     self._stop_since.setdefault(k, frame.ts)
                     if frame.ts - self._stop_since[k] >= self.block_min_s:
                         key = ("intersection_blocking", tr.track_id, z.id)
@@ -166,6 +172,20 @@ class AnomalyModule(AnalysisModule):
                 self._last_seen.pop(key, None)
                 self._ww_since.pop(key, None)
         return new
+
+    def _moved_enough(self, tr, dx: float, dy: float) -> bool:
+        """Przesunięcie wystarczające do oceny kierunku: metry z homografią, inaczej piksele."""
+        m = tr.displacement_m(self.zones, self.wrong_way_window_s)
+        if m is not None:
+            return m >= self.wrong_way_min_m
+        return (dx * dx + dy * dy) ** 0.5 >= self.wrong_way_min_px
+
+    def _stopped(self, tr) -> bool:
+        """Postój: km/h z homografią, inaczej px/s."""
+        kmh = tr.speed_kmh(self.zones, 1.0)
+        if kmh is not None:
+            return kmh < self.stopped_kmh
+        return tr.speed(1.0) < self.stopped_speed
 
     def _vehicles_nearby(self, track_id: int, anchors: list[tuple[float, float]]) -> int:
         """Inne pojazdy w otoczeniu pojazdu, którego dotyczy zdarzenie (ostatnia znana pozycja)."""

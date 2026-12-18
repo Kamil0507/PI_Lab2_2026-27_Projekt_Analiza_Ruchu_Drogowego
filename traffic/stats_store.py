@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import tempfile
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
@@ -64,13 +65,22 @@ def session_record(session_id: str, camera_id: str, kind: str, started: float,
 
 
 def save(stats_dir: Path, record: dict[str, Any]) -> Path:
-    """Zapis atomowy (plik tymczasowy + zamiana) – przerwany zapis nie psuje historii."""
+    """Zapis atomowy (plik tymczasowy + zamiana) – przerwany zapis nie psuje historii.
+
+    Plik tymczasowy ma unikalną nazwę: dwa równoległe zapisy tej samej sesji (zapis okresowy,
+    zapis na żądanie historii, zapis końcowy) nie nadpisują sobie nawzajem pliku tymczasowego.
+    """
     d = stats_dir / record["camera_id"]
     d.mkdir(parents=True, exist_ok=True)
     path = d / f"{record['session_id']}.json"
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=f".{record['session_id']}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(record, f, ensure_ascii=False)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
     return path
 
 

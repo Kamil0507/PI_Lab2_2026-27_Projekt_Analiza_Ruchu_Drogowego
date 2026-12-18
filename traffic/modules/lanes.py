@@ -40,6 +40,9 @@ class LaneModule(AnalysisModule):
         self.bin_s = bin_s
         # przedział -> pas -> [pojazdy (zbiór), suma kolejki, suma płynności, liczba klatek z ruchem]
         self._bins: dict[int, dict[str, list]] = {}
+        # gotowe wiersze szeregu dla przedziałów zakończonych (zmienia się tylko bieżący) –
+        # snapshot co 0,5 s nie przelicza wtedy 240 przedziałów × liczba pasów od nowa
+        self._rows: dict[int, dict[str, dict[str, Any]]] = {}
 
     def on_frame(self, frame: FrameResult) -> list[Event]:
         stats = {z.id: {"count": 0, "queue": 0, "speeds": [], "kmh": [], "queued_m": []} for z in self.lanes}
@@ -49,7 +52,11 @@ class LaneModule(AnalysisModule):
         if bins is None:
             bins = self._bins[b] = {z.id: [set(), 0.0, 0.0, 0] for z in self.lanes}
             while len(self._bins) > self.MAX_BINS:
-                del self._bins[min(self._bins)]
+                old = min(self._bins)
+                del self._bins[old]
+                self._rows.pop(old, None)
+        else:
+            self._rows.pop(b, None)   # czas cofnięty do starszego przedziału (np. sklejone tracki)
         for tr in self.history.update(frame):
             _, x, y = tr.points[-1]
             for z in self.lanes:
@@ -67,8 +74,9 @@ class LaneModule(AnalysisModule):
                             s["kmh"].append(kmh)
                         if slow:
                             s["queue"] += 1
-                            if kmh is not None:
-                                s["queued_m"].append(self.zones.to_meters((x, y)))
+                            m = self.zones.to_meters((x, y)) if kmh is not None else None
+                            if m is not None:
+                                s["queued_m"].append(m)
                     if tr.track_id in vehicles:
                         self._passed[z.id].add(vehicles[tr.track_id])
                         bins[z.id][0].add(vehicles[tr.track_id])
@@ -94,15 +102,21 @@ class LaneModule(AnalysisModule):
     def series(self) -> dict[str, list[dict[str, Any]]]:
         """Pas -> przedziały czasu: pojazdy, średnia kolejka i płynność (w klatkach z ruchem na pasie)."""
         out: dict[str, list[dict[str, Any]]] = {z.id: [] for z in self.lanes}
+        last = max(self._bins, default=None)
         for b in sorted(self._bins):
-            for zid, (ids, q, fl, n) in self._bins[b].items():
-                out[zid].append({
+            rows = self._rows.get(b)
+            if rows is None:
+                rows = {zid: {
                     "t_start": b * self.bin_s,
                     "t_end": (b + 1) * self.bin_s,
                     "vehicles": len(ids),
                     "queue": round(q / n, 2) if n else 0.0,
                     "fluidity": round(fl / n, 3) if n else None,
-                })
+                } for zid, (ids, q, fl, n) in self._bins[b].items()}
+                if b != last:   # bieżący przedział jeszcze się zmienia
+                    self._rows[b] = rows
+            for zid, row in rows.items():
+                out[zid].append(row)
         return out
 
     def snapshot(self) -> dict[str, Any]:

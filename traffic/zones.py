@@ -176,6 +176,16 @@ class ZoneIndex:
         self._H = None
         if camera.homography:
             self._H, self._origin = homography_matrix(camera.homography, width, height)
+            # Współczynniki jako liczby Pythona: rzutowanie punktu bez tworzenia tablic numpy
+            # (wołane dla każdego pojazdu w każdej klatce przez kilka modułów).
+            self._h = tuple(float(v) for v in self._H.ravel())
+            # Strona horyzontu, po której leży jezdnia: znak mianownika rzutowania w środku
+            # punktów kalibracji. Punkt po drugiej stronie (niebo, za horyzontem) nie ma sensownego
+            # położenia na jezdni – rzutowanie dawało tam ogromne albo „odbite” współrzędne.
+            ix = sum(p[0] for p in camera.homography.image_points) / len(camera.homography.image_points)
+            iy = sum(p[1] for p in camera.homography.image_points) / len(camera.homography.image_points)
+            h = self._h
+            self._w_sign = 1.0 if h[6] * ix * width + h[7] * iy * height + h[8] > 0 else -1.0
 
     def zone(self, zone_id: str) -> Zone:
         return self._by_id[zone_id]
@@ -208,14 +218,24 @@ class ZoneIndex:
         return None if m is None else from_local_m(m, self._origin)
 
     def to_meters(self, point: tuple[float, float]) -> tuple[float, float] | None:
-        """Piksel -> (x na wschód, y na północ) w metrach od środka punktów kalibracji."""
+        """Piksel -> (x na wschód, y na północ) w metrach od środka punktów kalibracji.
+
+        None bez homografii oraz dla punktu na horyzoncie lub za nim (poza płaszczyzną jezdni)."""
         if self._H is None:
             return None
-        x, y = cv2.perspectiveTransform(np.array([[point]], np.float64), self._H)[0, 0]
-        return float(x), float(y)
+        h = self._h
+        px, py = point
+        w = (h[6] * px + h[7] * py + h[8]) * self._w_sign
+        if w <= 1e-9:
+            return None   # na horyzoncie albo za nim
+        w *= self._w_sign
+        x, y = (h[0] * px + h[1] * py + h[2]) / w, (h[3] * px + h[4] * py + h[5]) / w
+        if not (math.isfinite(x) and math.isfinite(y)):
+            return None
+        return x, y
 
     def distance_m(self, p1: tuple[float, float], p2: tuple[float, float]) -> float | None:
-        """Odległość na jezdni [m] między dwoma pikselami (None bez homografii)."""
+        """Odległość na jezdni [m] między dwoma pikselami (None bez homografii albo za horyzontem)."""
         a, b = self.to_meters(p1), self.to_meters(p2)
         return None if a is None or b is None else math.hypot(a[0] - b[0], a[1] - b[1])
 

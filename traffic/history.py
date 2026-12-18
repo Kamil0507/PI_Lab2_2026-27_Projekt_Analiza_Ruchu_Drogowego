@@ -9,6 +9,9 @@ from .contracts import FrameResult
 
 # Minimalny czas obserwacji toru, od którego ufamy prędkości (patrz Track.span).
 MIN_SPAN_S = 0.5
+# Prędkość powyżej tej wartości to błąd pomiaru (przeskok ramki na inny pojazd, punkt przy
+# horyzoncie), a nie jazda – nie wchodzi do średnich, które inaczej zawyżałby jeden taki odczyt.
+MAX_PLAUSIBLE_KMH = 200.0
 
 
 @dataclass
@@ -25,14 +28,20 @@ class Track:
         jest niewiarygodna – nowy tor ma prędkość 0, co wyglądałoby jak postój."""
         return self.points[-1][0] - self.points[0][0] if len(self.points) > 1 else 0.0
 
+    def window_start(self, window_s: float) -> tuple[float, float, float]:
+        """Punkt (ts, x, y) sprzed co najmniej `window_s` s (albo najstarszy w historii)."""
+        t1 = self.points[-1][0]
+        for p in reversed(self.points):
+            if t1 - p[0] >= window_s:
+                return p
+        return self.points[0]
+
     def velocity(self, window_s: float = 1.0) -> tuple[float, float]:
         """Średnia prędkość [px/s] z ostatnich `window_s` sekund."""
         if len(self.points) < 2:
             return (0.0, 0.0)
         t1, x1, y1 = self.points[-1]
-        for t0, x0, y0 in reversed(self.points):
-            if t1 - t0 >= window_s:
-                break
+        t0, x0, y0 = self.window_start(window_s)
         dt = t1 - t0
         if dt <= 0:
             return (0.0, 0.0)
@@ -46,19 +55,28 @@ class Track:
         if len(self.points) < 2 or not zones.calibrated:
             return None
         t1, x1, y1 = self.points[-1]
-        for t0, x0, y0 in reversed(self.points):
-            if t1 - t0 >= window_s:
-                break
+        t0, x0, y0 = self.window_start(window_s)
+        if t1 <= t0:
+            return None
         d = zones.distance_m((x0, y0), (x1, y1))
-        return d / (t1 - t0) * 3.6 if t1 > t0 else None
+        if d is None:
+            return None
+        kmh = d / (t1 - t0) * 3.6
+        return kmh if kmh <= MAX_PLAUSIBLE_KMH else None
+
+    def displacement_m(self, zones, window_s: float) -> float | None:
+        """Przesunięcie po jezdni [m] w ostatnich `window_s` s – wymaga homografii (None bez niej)."""
+        if len(self.points) < 2 or not zones.calibrated:
+            return None
+        _, x0, y0 = self.window_start(window_s)
+        _, x1, y1 = self.points[-1]
+        return zones.distance_m((x0, y0), (x1, y1))
 
     def displacement(self, window_s: float) -> tuple[float, float]:
         if len(self.points) < 2:
             return (0.0, 0.0)
-        t1, x1, y1 = self.points[-1]
-        for t0, x0, y0 in reversed(self.points):
-            if t1 - t0 >= window_s:
-                break
+        _, x1, y1 = self.points[-1]
+        _, x0, y0 = self.window_start(window_s)
         return (x1 - x0, y1 - y0)
 
 

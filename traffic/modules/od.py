@@ -77,6 +77,10 @@ class OdModule(AnalysisModule):
         self._open: dict[int, _Trip] = {}
         self._done: list[_Done] = []
         self._orphans: list[_Done] = []   # przejazdy z samym wlotem czekające na dopasowanie
+        # Sumy zakończonych przejazdów prowadzone na bieżąco (dodanie, sklejenie, usunięcie najstarszych).
+        # Snapshot (co 0,5 s, pod blokadą wątku analizy) liczy od nowa tylko trwające przejazdy –
+        # wcześniej przechodził po wszystkich zakończonych (do 100 tys.), co rosło z długością sesji.
+        self._agg = _Totals(bin_s)
 
     def on_frame(self, frame: FrameResult) -> list[Event]:
         vehicles = self.counter.update(frame)
@@ -150,7 +154,9 @@ class OdModule(AnalysisModule):
         if o is None and d is not None:
             target = self._stitch_target(trip, d)
             if target is not None:
+                self._agg.add(target, -1)
                 target.dest, target.stitched = d, True
+                self._agg.add(target, +1)
                 self._orphans.remove(target)
                 return
         done = _Done(trip.t_first, o, d, cls)
@@ -158,54 +164,100 @@ class OdModule(AnalysisModule):
             done.t_lost, done.lost_xy, done.v = trip.t_last, trip.last_xy, trip.velocity()
             self._orphans.append(done)
         self._done.append(done)
+        self._agg.add(done, +1)
         if len(self._done) > self.MAX_TRIPS:
-            del self._done[: len(self._done) - self.MAX_TRIPS]
+            n = len(self._done) - self.MAX_TRIPS
+            for old in self._done[:n]:
+                self._agg.add(old, -1)
+            del self._done[:n]
 
-    def trips(self) -> list[_Done]:
-        """Zakończone przejazdy + trwające (z relacją ustaloną na podstawie dotychczasowej trasy)."""
+    def _live(self) -> list[_Done]:
+        """Trwające przejazdy z relacją ustaloną na podstawie dotychczasowej trasy."""
         live = []
         for t in self._open.values():
             if t.visits:
                 o, d = self.relation(t.visits)
                 live.append(_Done(t.t_first, o, d, t.classes.most_common(1)[0][0]))
-        return self._done + live
+        return live
+
+    def trips(self) -> list[_Done]:
+        """Zakończone przejazdy + trwające."""
+        return self._done + self._live()
+
+    def _totals(self) -> _Totals:
+        """Sumy zakończonych przejazdów + trwające (kopia – sumy bieżące zostają nietknięte)."""
+        tot = self._agg.copy()
+        for t in self._live():
+            tot.add(t, +1)
+        return tot
 
     def series(self, trips: list[_Done] | None = None) -> list[dict[str, Any]]:
         """Przedziały `bin_s` (wg czasu wjazdu): pełne relacje z liczbą pojazdów."""
-        bins: dict[int, Counter] = defaultdict(Counter)
-        for t in trips if trips is not None else self.trips():
-            if t.origin and t.dest:
-                bins[int(t.t_first // self.bin_s)][f"{t.origin}>{t.dest}"] += 1
+        if trips is None:
+            bins = self._totals().bins
+        else:
+            tot = _Totals()
+            for t in trips:
+                tot.add(t, +1)
+            bins = tot.bins
         return [{"t_start": b * self.bin_s, "t_end": (b + 1) * self.bin_s, "od": dict(c)}
-                for b, c in sorted(bins.items())]
+                for b, c in sorted(bins.items()) if c]
 
     def snapshot(self) -> dict[str, Any]:
-        trips = self.trips()
-        matrix: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
-        by_class: dict[str, Counter] = defaultdict(Counter)
-        only_in = only_out = stitched = 0
-        for t in trips:
-            if t.origin and t.dest:
-                matrix[t.origin][t.dest] += 1
-                by_class[f"{t.origin}>{t.dest}"][t.cls] += 1
-                stitched += t.stitched
-            elif t.origin:
-                only_in += 1
-            elif t.dest:
-                only_out += 1
-        complete = sum(sum(r.values()) for r in matrix.values())
-        seen = complete + only_in + only_out
+        tot = self._totals()
+        matrix: dict[str, dict[str, int]] = defaultdict(dict)
+        for (o, d), n in tot.matrix.items():
+            if n:
+                matrix[o][d] = n
+        complete = tot.total(tot.matrix)
+        seen = complete + tot.only_in + tot.only_out
         return {
             "origins": [z.id for z in self.lanes if self.role[z.id] in ("in", "both")],
             "destinations": [z.id for z in self.lanes if self.role[z.id] in ("out", "both")],
-            "matrix": {o: dict(r) for o, r in matrix.items()},
-            "by_class": {k: dict(c) for k, c in by_class.items()},
+            "matrix": dict(matrix),
+            "by_class": {k: {c: n for c, n in cnt.items() if n} for k, cnt in tot.by_class.items() if tot.total(cnt)},
             "complete": complete,
-            "stitched": stitched,
-            "only_in": only_in,
-            "only_out": only_out,
+            "stitched": tot.stitched,
+            "only_in": tot.only_in,
+            "only_out": tot.only_out,
             # część pojazdów z pasów, dla których ustalono pełną relację
             "coverage": round(complete / seen, 3) if seen else None,
             "bin_s": self.bin_s,
-            "series": self.series(trips),
+            "series": [{"t_start": b * self.bin_s, "t_end": (b + 1) * self.bin_s, "od": {k: n for k, n in c.items() if n}}
+                       for b, c in sorted(tot.bins.items()) if tot.total(c)],
         }
+
+
+class _Totals:
+    """Liczniki przejazdów: macierz, klasy, przedziały czasu, niepełne relacje."""
+
+    def __init__(self, bin_s: float = 60.0):
+        self.bin_s = bin_s
+        self.matrix: Counter = Counter()                       # (wlot, wylot) -> liczba
+        self.by_class: dict[str, Counter] = defaultdict(Counter)
+        self.bins: dict[int, Counter] = defaultdict(Counter)   # przedział -> "wlot>wylot" -> liczba
+        self.stitched = self.only_in = self.only_out = 0
+
+    @staticmethod
+    def total(c) -> int:
+        return sum(c.values())
+
+    def add(self, t: _Done, sign: int) -> None:
+        if t.origin and t.dest:
+            key = f"{t.origin}>{t.dest}"
+            self.matrix[(t.origin, t.dest)] += sign
+            self.by_class[key][t.cls] += sign
+            self.bins[int(t.t_first // self.bin_s)][key] += sign
+            self.stitched += sign * t.stitched
+        elif t.origin:
+            self.only_in += sign
+        elif t.dest:
+            self.only_out += sign
+
+    def copy(self) -> _Totals:
+        c = _Totals(self.bin_s)
+        c.matrix = self.matrix.copy()
+        c.by_class = defaultdict(Counter, {k: v.copy() for k, v in self.by_class.items()})
+        c.bins = defaultdict(Counter, {k: v.copy() for k, v in self.bins.items()})
+        c.stitched, c.only_in, c.only_out = self.stitched, self.only_in, self.only_out
+        return c

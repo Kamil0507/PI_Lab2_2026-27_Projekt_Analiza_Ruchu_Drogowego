@@ -8,7 +8,6 @@ onnxslim              # uproszczenie grafu przy eksporcie
 yt-dlp                # transmisje YouTube jako źródło obrazu
 opencv-python
 numpy
-pandas
 scikit-fuzzy
 scipy                 # wymagane przez scikit-fuzzy
 networkx              # wymagane przez scikit-fuzzy (control)

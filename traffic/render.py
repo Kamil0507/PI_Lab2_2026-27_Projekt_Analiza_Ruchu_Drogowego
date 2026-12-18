@@ -34,6 +34,9 @@ def _zone_layer(zones, shape) -> tuple[np.ndarray, np.ndarray]:
 
 def draw(frame: np.ndarray, fr: FrameResult, pipeline) -> np.ndarray:
     zones = pipeline.zones
+    if zones is not None and frame.shape[:2] != (zones.height, zones.width):
+        # strumień zmienił rozdzielczość – wyniki (fr) są w rozdzielczości stref, więc obraz też
+        frame = cv2.resize(frame, (zones.width, zones.height), interpolation=cv2.INTER_AREA)
     if zones is not None and zones.camera.zones:
         # półprzezroczyste strefy: 0.8 obrazu + 0.2 koloru, poza strefami obraz bez zmian
         color, outside = _zone_layer(zones, frame.shape)

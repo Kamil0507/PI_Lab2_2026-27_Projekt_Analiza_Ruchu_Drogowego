@@ -193,9 +193,26 @@ class Pipeline:
             self.zones = ZoneIndex(self.camera, width, height)
             self.modules = {m.name: m(self.zones) for m in self.module_types}
 
+    def _to_zone_scale(self, fr: FrameResult) -> FrameResult:
+        """Klatka w rozdzielczości, w której policzono strefy (pierwsza klatka sesji).
+
+        Strumień po ponownym połączeniu potrafi przyjść w innej rozdzielczości (inna jakość
+        z YouTube/HLS). Strefy, homografia (metry, km/h) i stan modułów są w pikselach pierwszej
+        rozdzielczości – bez przeskalowania pojazdy trafiałyby w złe pasy, a prędkości byłyby błędne.
+        """
+        zw, zh = self.zones.width, self.zones.height
+        if fr.width == zw and fr.height == zh:
+            return fr
+        sx, sy = zw / fr.width, zh / fr.height
+        objs = [o.model_copy(update={"bbox": (round(o.bbox[0] * sx, 1), round(o.bbox[1] * sy, 1),
+                                               round(o.bbox[2] * sx, 1), round(o.bbox[3] * sy, 1))})
+                for o in fr.objects]
+        return fr.model_copy(update={"width": zw, "height": zh, "objects": objs})
+
     def filter_ignored(self, fr: FrameResult) -> FrameResult:
         """Usuwa obiekty ze stref "ignore" (logo, zegar, reklama...) – nie trafiają do modułów ani do GUI."""
         self._ensure_modules(fr.width, fr.height)
+        fr = self._to_zone_scale(fr)
         if not self.zones.has_ignore:
             return fr
         return fr.model_copy(update={"objects": [o for o in fr.objects if not self.zones.ignored(o.anchor)]})
