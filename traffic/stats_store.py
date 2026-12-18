@@ -44,7 +44,8 @@ def excluded_reason(rec: dict[str, Any]) -> str | None:
 
 def session_record(session_id: str, camera_id: str, kind: str, started: float,
                    gis: dict[str, Any], lanes: dict[str, Any], *, model: str | None = None,
-                   frames_processed: int = 0, frames_dropped: int = 0) -> dict[str, Any]:
+                   frames_processed: int = 0, frames_dropped: int = 0,
+                   od: dict[str, Any] | None = None) -> dict[str, Any]:
     return {
         "model": model,
         "frames_processed": frames_processed,
@@ -57,6 +58,8 @@ def session_record(session_id: str, camera_id: str, kind: str, started: float,
         "bin_s": gis.get("bin_s", 60.0),
         "series": gis.get("series", []),
         "lanes": lanes.get("series", {}),
+        # relacje wlot → wylot w przedziałach (moduł od)
+        "od": (od or {}).get("series", []),
     }
 
 
@@ -94,6 +97,7 @@ def history(records: list[dict[str, Any]], t_from: float, t_to: float, bin_s: in
     lanes: dict[str, dict[str, float]] = defaultdict(lambda: {"vehicles": 0, "q": 0.0, "fl": 0.0, "n": 0})
     sessions = set()
     excluded = []
+    od: dict[str, int] = Counter()
     for rec in records:
         reason = excluded_reason(rec)
         if reason:
@@ -112,6 +116,9 @@ def history(records: list[dict[str, Any]], t_from: float, t_to: float, bin_s: in
             b["by_class"].update(s.get("by_class", {}))
             observed[k] += src_bin
             sessions.add(rec["session_id"])
+        for s in rec.get("od", []):
+            if t_from <= t0 + s["t_start"] < t_to:
+                od.update(s["od"])
         for lane_id, ser in rec.get("lanes", {}).items():
             for s in ser:
                 if not (t_from <= t0 + s["t_start"] < t_to):
@@ -162,4 +169,6 @@ def history(records: list[dict[str, Any]], t_from: float, t_to: float, bin_s: in
             }
             for lane_id, a in sorted(lanes.items())
         ],
+        # macierz wlot → wylot w zakresie: {"W_IN>N_OUT": liczba}
+        "od": dict(od),
     }

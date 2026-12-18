@@ -8,6 +8,8 @@ import RefreshIcon from '@mui/icons-material/Refresh'
 import { api } from '../api'
 import { COLORS, MONO } from '../theme'
 import { axis, CLASS, fluidityColor, LEGEND, TOOLTIP } from '../lib/charts'
+import { odLanes } from '../lib/od'
+import OdMatrix from './OdMatrix'
 
 // Historia natężenia ze wszystkich zapisanych sesji kamery (specyfikacja 5.3: wybrane przedziały czasu,
 // zgromadzone wyniki). Dane: GET /api/cameras/{id}/history, pliki data/stats/.
@@ -199,6 +201,12 @@ export default function HistoryPanel({ camera, liveHere }) {
                   </TableBody>
                 </Table>
               </TableContainer>
+            )}
+            {data.od && Object.keys(data.od).length > 0 && (
+              <Box sx={{ gridColumn: '1 / -1' }}>
+                <Typography variant="overline" component="h3" color="text.secondary">Relacje wlot → wylot w zakresie</Typography>
+                <OdMatrix od={data.od} {...odLanes(camera)} />
+              </Box>
             )}
           </Box>
         )}

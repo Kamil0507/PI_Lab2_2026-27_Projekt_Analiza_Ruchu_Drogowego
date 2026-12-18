@@ -135,6 +135,7 @@ class Session:
         rec = stats_store.session_record(
             self.id, self.camera.camera_id, self.kind, self.started, gis, self.pipeline.module_snapshot("lanes"),
             model=self.model, frames_processed=self.pipeline.frames_processed,
+            od=self.pipeline.module_snapshot("od"),
             # nagrania nie gubią klatek; liczy się tylko odrzucanie na żywo
             frames_dropped=self.pipeline.source_info.get("dropped", 0))
         try:

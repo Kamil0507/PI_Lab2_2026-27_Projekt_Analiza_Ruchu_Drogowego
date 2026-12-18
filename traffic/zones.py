@@ -28,6 +28,9 @@ def is_valid_id(value: str) -> bool:
 # ignore = obszar wykluczony z analizy: nakładki ekranowe (logo, zegar, reklama),
 # miejsca z fałszywymi detekcjami, drogi poza obserwowanym skrzyżowaniem
 ZoneType = Literal["lane", "direction", "intersection_box", "ignore"]
+# rola pasa w macierzy relacji (moduł od): wlot, wylot albo jedno i drugie (ramię dwukierunkowe)
+LaneRole = Literal["in", "out", "both"]
+_ROLE_RE = re.compile(r"_(?:IN|OUT)(?:_?\d+)?$", re.IGNORECASE)
 
 
 class Zone(BaseModel):
@@ -39,6 +42,18 @@ class Zone(BaseModel):
         default=None,
         description="Dozwolony kierunek ruchu w układzie obrazu (dx, dy), np. (0, -1) = w górę kadru",
     )
+    role: LaneRole | None = Field(
+        default=None,
+        description="Pas w macierzy wlot → wylot: in / out / both. Brak = z nazwy (…_IN, …_OUT), inaczej both",
+    )
+
+    @property
+    def lane_role(self) -> LaneRole:
+        """Rola pasa: jawna albo z nazwy strefy (W_IN → in, SE_OUT → out, N → both)."""
+        if self.role:
+            return self.role
+        m = _ROLE_RE.search(self.id)
+        return ("in" if "IN" in m.group(0).upper() else "out") if m else "both"
 
     @field_validator("id")
     @classmethod

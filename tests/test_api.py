@@ -298,3 +298,14 @@ def test_onnx_weights_used_only_when_fresh(tmp_path):
     assert onnx_weights(str(pt)) == onnx                   # aktualny eksport → ONNX
     os.utime(pt, (3000, 3000))
     assert onnx_weights(str(pt)) is None                   # wagi nowsze od eksportu → PyTorch
+
+
+def test_history_sums_od_relations():
+    from traffic import stats_store
+
+    s = {"t_start": 0, "t_end": 60, "vehicles": 3, "by_class": {"car": 3}}
+    od = {"series": [{"t_start": 0, "t_end": 60, "od": {"W_IN>N_OUT": 2, "N_IN>W_OUT": 1}},
+                     {"t_start": 60, "t_end": 120, "od": {"W_IN>N_OUT": 1}}]}
+    rec = stats_store.session_record("a", "c", "live", 1000.0, {"series": [s]}, {}, od=od)
+    assert stats_store.history([rec], 0, 5000, 60)["od"] == {"W_IN>N_OUT": 3, "N_IN>W_OUT": 1}
+    assert stats_store.history([rec], 0, 1030, 60)["od"] == {"W_IN>N_OUT": 2, "N_IN>W_OUT": 1}

@@ -10,6 +10,7 @@ import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import { COLORS, MONO } from '../theme'
 import { CLASS } from '../lib/charts'
 import HistoryPanel from './HistoryPanel'
+import OdMatrix from './OdMatrix'
 // minuty od startu analizy: 120 → "2", 90 → "1,5"
 const fmtMin = (s) => (Math.round((s / 60) * 10) / 10).toLocaleString('pl-PL')
 
@@ -162,6 +163,19 @@ export default function GisView({ cameras, camera, live, onSelect }) {
           )}
         </CardContent>
       </Card>
+
+      {live?.modules?.od && activeCam === camera.camera_id && (
+        <Card>
+          <CardHeader title="Bieżąca sesja – relacje wlot → wylot"
+            subheader="Ile pojazdów pojechało z którego wlotu na który wylot (pełne przejazdy)" />
+          <CardContent>
+            <OdMatrix od={Object.fromEntries(Object.entries(live.modules.od.matrix).flatMap(([o, r]) =>
+                        Object.entries(r).map(([d, n]) => [`${o}>${d}`, n])))}
+                      origins={live.modules.od.origins} destinations={live.modules.od.destinations}
+                      stitched={live.modules.od.stitched} onlyIn={live.modules.od.only_in} onlyOut={live.modules.od.only_out} />
+          </CardContent>
+        </Card>
+      )}
 
       <HistoryPanel key={camera.camera_id} camera={camera} liveHere={activeCam === camera.camera_id && live?.session?.status === 'running'} />
     </Box>
