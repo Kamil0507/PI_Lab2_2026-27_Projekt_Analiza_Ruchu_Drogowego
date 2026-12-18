@@ -95,6 +95,10 @@ class CameraConfig(BaseModel):
     location: GeoLocation | None = None
     zones: list[Zone] = []
     homography: Homography | None = None
+    crop_to_zones: bool = Field(
+        default=True,
+        description="YOLO analizuje tylko prostokąt obejmujący strefy (szybciej); false = cały kadr",
+    )
     hidden: bool = Field(default=False, description="Szablon/kamera robocza – niewidoczna w GUI i pomijana przez check_cameras")
     traffic_levels: tuple[int, int] | None = Field(
         default=None,

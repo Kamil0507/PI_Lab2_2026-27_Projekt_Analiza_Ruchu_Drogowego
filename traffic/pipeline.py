@@ -172,6 +172,7 @@ class Pipeline:
         self.source_info: dict[str, Any] = {}
         self.stop_flag = threading.Event()
         self._lock = threading.Lock()
+        self._tracker = None  # zostaje między ponownymi połączeniami ze strumieniem (ID torów rosną dalej)
 
     # --- wspólne ---
     def _ensure_modules(self, width: int, height: int) -> None:
@@ -225,11 +226,16 @@ class Pipeline:
         realtime: bool = False,
         max_frames: int | None = None,
         on_frame: Callable[[FrameResult, list[Event], Any], None] | None = None,
+        ts_offset: float = 0.0,
     ) -> None:
-        from .detector import VehicleTracker
+        """`ts_offset` – przesunięcie czasu po ponownym połączeniu ze strumieniem: moduły dostają
+        czas ciągły od startu sesji, a nie od nowa od zera (inaczej historia i statystyki by się rozjechały)."""
+        from .detector import VehicleTracker, roi_from_zones
         from .render import draw
 
-        tracker = VehicleTracker(detector_cfg)
+        if self._tracker is None:
+            self._tracker = VehicleTracker(detector_cfg, roi=roi_from_zones(self.camera))
+        tracker = self._tracker
         jf = open(tracks_out, "w", encoding="utf-8") if tracks_out else None
         writer = None
         info = self.source_info
@@ -238,7 +244,7 @@ class Pipeline:
             for n, (idx, ts, frame) in enumerate(frames):
                 if self.stop_flag.is_set() or (max_frames and n >= max_frames):
                     break
-                raw = tracker.update(frame, idx, ts)
+                raw = tracker.update(frame, idx, ts + ts_offset)
                 new = self.process(raw)
                 fr = self.last_frame  # bez obiektów ze stref "ignore" – dokładnie to, co widziały moduły
                 if jf:

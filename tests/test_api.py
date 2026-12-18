@@ -204,3 +204,38 @@ def test_history_accumulates_sessions_and_survives_restart(env):
     assert sum(b["vehicles"] for b in h["series"]) == 3
     assert client.get("/api/cameras/cam1/history", params={"bin_s": 7}).status_code == 400
     assert client.get("/api/cameras/..%5Cx/history").status_code in (400, 404)
+
+
+def test_live_session_reconnects_and_keeps_time_continuous(env, monkeypatch):
+    monkeypatch.setattr(main, "RECONNECT_DELAYS_S", (0,))
+    calls, offsets = [], []
+
+    def fake_run_video(self, source, cfg, stride=1, realtime=False, on_frame=None, ts_offset=0.0, **kw):
+        calls.append(source)
+        offsets.append(ts_offset)
+        if len(calls) == 2:
+            raise RuntimeError("Nie można otworzyć źródła obrazu")  # chwilowa awaria
+        for i in range(10):  # 1 s obrazu, potem strumień się urywa
+            self.process(FrameResult(frame_idx=i, ts=ts_offset + i / 10, width=100, height=100, objects=[]))
+        if len(calls) >= 3:
+            self.stop_flag.set()
+
+    monkeypatch.setattr(main.Pipeline, "run_video", fake_run_video)
+    s = main.Session("live1", main._camera("cam1"), "https://example.com/stream.m3u8", None)
+    s._run()
+    assert s.status == "stopped" and s.reconnects == 2
+    assert offsets[0] == 0 and offsets[2] >= 1.0  # czas po wznowieniu biegnie dalej, nie od zera
+    assert s.pipeline.frames_processed == 20
+
+
+def test_live_session_gives_up_after_repeated_failures(env, monkeypatch):
+    monkeypatch.setattr(main, "RECONNECT_DELAYS_S", (0,))
+    monkeypatch.setattr(main, "RECONNECT_MAX_FAILS", 3)
+
+    def broken(self, *a, **kw):
+        raise RuntimeError("Nie można otworzyć źródła obrazu: https://example.com/x")
+
+    monkeypatch.setattr(main.Pipeline, "run_video", broken)
+    s = main.Session("live2", main._camera("cam1"), "https://example.com/x", None)
+    s._run()
+    assert s.status == "error" and "3 próbach" in s.error

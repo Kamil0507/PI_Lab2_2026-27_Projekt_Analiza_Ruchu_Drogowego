@@ -68,7 +68,7 @@ def test_threaded_reader_stops_early():
 class _FakeTracker:
     """Zamiast YOLO: w każdej klatce jeden pojazd w pasie i jeden w strefie ignore."""
 
-    def __init__(self, _cfg=None):
+    def __init__(self, _cfg=None, roi=None):
         pass
 
     def update(self, frame, idx, ts):

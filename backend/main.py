@@ -53,6 +53,10 @@ VIDEOS_DIR = DATA_DIR / "videos"
 TRACKS_DIR = DATA_DIR / "out"
 STATS_DIR = DATA_DIR / "stats"      # zgromadzone wyniki sesji (historia statystyk)
 STATS_SAVE_EVERY_S = 30
+# Transmisja na żywo: po zerwaniu (wygasły adres YouTube, przerwa w sieci) łączymy się ponownie.
+# Sesja kończy się błędem dopiero po tylu nieudanych próbach z rzędu (bez ani jednej klatki).
+RECONNECT_MAX_FAILS = 10
+RECONNECT_DELAYS_S = (2, 5, 10, 30, 60)
 
 # Tylko znane wagi: plik .pt to pickle – wczytanie dowolnego pliku może wykonać kod.
 ALLOWED_MODELS = {"yolo26n.pt", "yolo26s.pt", "yolo26m.pt"}
@@ -92,6 +96,7 @@ class Session:
         # Liczba otwartych podglądów MJPEG. Bez widzów nie rysujemy ani nie kodujemy JPEG
         # (~15 ms na klatkę 720p, czyli ~10–15% czasu klatki zabrane analizie).
         self.viewers = 0
+        self.reconnects = 0
         self._viewers_lock = threading.Lock()
         self.thread = threading.Thread(target=self._run, daemon=True)
         self._done = threading.Event()
@@ -140,6 +145,8 @@ class Session:
         try:
             if self.replay:
                 self.pipeline.replay(self.replay, realtime=True)
+            elif self.kind == "live":
+                self._run_live()
             else:
                 self.pipeline.run_video(self.source, DetectorConfig(model=self.model), stride=self.stride,
                                         realtime=True, on_frame=self._on_frame)
@@ -153,6 +160,34 @@ class Session:
         finally:
             self._done.set()
             self.save_stats()
+
+    def _run_live(self) -> None:
+        """Transmisja na żywo z automatycznym wznawianiem. Moduły i tracker zostają, a czas
+        biegnie dalej od startu sesji – statystyki i historia są ciągłe mimo przerw."""
+        t0 = time.monotonic()
+        fails = 0
+        cfg = DetectorConfig(model=self.model)
+        while not self.pipeline.stop_flag.is_set():
+            before = self.pipeline.frames_processed
+            last = self.pipeline.last_frame
+            offset = max(time.monotonic() - t0, last.ts + 0.1 if last else 0.0) if self.reconnects or before else 0.0
+            try:
+                self.pipeline.run_video(self.source, cfg, stride=self.stride, realtime=True,
+                                        on_frame=self._on_frame, ts_offset=offset)
+                err = None
+            except Exception as e:  # noqa: BLE001 – każdy błąd strumienia próbujemy przeczekać
+                err = e
+            if self.pipeline.stop_flag.is_set():
+                return
+            fails = 0 if self.pipeline.frames_processed > before else fails + 1
+            if fails >= RECONNECT_MAX_FAILS:
+                raise RuntimeError(f"Transmisja niedostępna po {fails} próbach ponownego połączenia"
+                                   + (f": {err}" if err else ""))
+            delay = RECONNECT_DELAYS_S[min(fails, len(RECONNECT_DELAYS_S) - 1)]
+            log.warning("Sesja %s: strumień przerwany (%s), ponowne połączenie za %d s",
+                        self.id, err or "koniec strumienia", delay)
+            self.reconnects += 1
+            self.pipeline.stop_flag.wait(delay)
 
     @property
     def active(self) -> bool:
@@ -179,6 +214,8 @@ class Session:
             "frames_processed": self.pipeline.frames_processed,
             # na żywo: klatki pominięte, bo analiza nie nadążała (zostaje w czasie rzeczywistym)
             "frames_dropped": self.pipeline.source_info.get("dropped", 0),
+            # ile razy transmisja na żywo została wznowiona po zerwaniu
+            "reconnects": self.reconnects,
         }
 
 

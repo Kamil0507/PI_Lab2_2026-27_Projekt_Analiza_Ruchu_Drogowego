@@ -30,16 +30,57 @@ class DetectorConfig:
     threads: int | None = None
 
 
-class VehicleTracker:
-    """Zamienia klatki obrazu na `FrameResult` z pojazdami i tymczasowymi ID."""
+Roi = tuple[float, float, float, float]   # (x1, y1, x2, y2) znormalizowane 0..1
 
-    def __init__(self, cfg: DetectorConfig | None = None):
+
+def roi_from_zones(camera, margin: float = 0.06, max_area: float = 0.85) -> Roi | None:
+    """Prostokąt obejmujący wszystkie strefy kamery (bez "ignore") z marginesem.
+
+    YOLO dostaje tylko ten wycinek kadru – niebo, dachy i dalekie ulice poza strefami
+    nie zabierają czasu. None, gdy kamera nie ma stref, ma wyłączone `crop_to_zones`
+    albo strefy zajmują prawie cały kadr (wtedy wycinanie nic nie daje).
+    """
+    if not getattr(camera, "crop_to_zones", True):
+        return None
+    pts = [pt for z in camera.zones if z.type != "ignore" for pt in z.polygon]
+    if not pts:
+        return None
+    xs, ys = [x for x, _ in pts], [y for _, y in pts]
+    x1, y1 = max(0.0, min(xs) - margin), max(0.0, min(ys) - margin)
+    x2, y2 = min(1.0, max(xs) + margin), min(1.0, max(ys) + margin)
+    if (x2 - x1) * (y2 - y1) > max_area:
+        return None
+    return (x1, y1, x2, y2)
+
+
+class VehicleTracker:
+    """Zamienia klatki obrazu na `FrameResult` z pojazdami i tymczasowymi ID.
+
+    `roi` – analizowany wycinek kadru. Rozmiar wejścia YOLO jest zmniejszany proporcjonalnie
+    do wycinka, więc pojazdy mają tyle samo pikseli co przy całym kadrze (ta sama skuteczność),
+    a obliczeń jest mniej o tyle, o ile wycinek jest mniejszy od kadru.
+    """
+
+    def __init__(self, cfg: DetectorConfig | None = None, roi: Roi | None = None):
         from ultralytics import YOLO  # import tu, żeby testy modułów nie wymagały torcha
 
         self.cfg = cfg or DetectorConfig()
         self.model = YOLO(self.cfg.model)
         self._threads_set = False
         self._classes = list(self.cfg.classes)
+        self.roi = roi
+
+    def _crop(self, frame: np.ndarray) -> tuple[np.ndarray, int, int, int]:
+        """Wycinek do detekcji, jego przesunięcie (x, y) i rozmiar wejścia YOLO."""
+        h, w = frame.shape[:2]
+        if not self.roi:
+            return frame, 0, 0, self.cfg.imgsz
+        x1, y1 = int(self.roi[0] * w), int(self.roi[1] * h)
+        x2, y2 = int(round(self.roi[2] * w)), int(round(self.roi[3] * h))
+        crop = frame[y1:y2, x1:x2]
+        # ta sama skala co dla całego kadru: imgsz * (dłuższy bok wycinka / dłuższy bok kadru)
+        size = self.cfg.imgsz * max(x2 - x1, y2 - y1) / max(w, h)
+        return crop, x1, y1, max(160, int(-(-size // 32) * 32))
 
     def reset(self) -> None:
         """Czyści stan trackera (np. przy zmianie źródła obrazu)."""
@@ -50,13 +91,14 @@ class VehicleTracker:
 
     def update(self, frame: np.ndarray, frame_idx: int, ts: float) -> FrameResult:
         h, w = frame.shape[:2]
+        crop, ox, oy, imgsz = self._crop(frame)
         results = self.model.track(
-            frame,
+            crop,
             persist=True,
             tracker=self.cfg.tracker,
             conf=self.cfg.conf,
             iou=self.cfg.iou,
-            imgsz=self.cfg.imgsz,
+            imgsz=imgsz,
             classes=self._classes,
             device=self.cfg.device,
             verbose=False,
@@ -81,7 +123,7 @@ class VehicleTracker:
                         track_id=tid,
                         cls=names.get(c, str(c)),
                         conf=round(p, 3),
-                        bbox=(round(bb[0], 1), round(bb[1], 1), round(bb[2], 1), round(bb[3], 1)),
+                        bbox=(round(bb[0] + ox, 1), round(bb[1] + oy, 1), round(bb[2] + ox, 1), round(bb[3] + oy, 1)),
                     )
                 )
         return FrameResult(frame_idx=frame_idx, ts=round(ts, 3), width=w, height=h, objects=objects)

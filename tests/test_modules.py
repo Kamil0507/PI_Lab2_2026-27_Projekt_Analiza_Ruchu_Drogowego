@@ -279,3 +279,16 @@ def test_replay_skips_truncated_last_line(tmp_path):
     p = Pipeline(CAM)
     p.replay(path)
     assert p.frames_processed == 20
+
+
+def test_roi_from_zones_covers_zones_and_skips_ignore():
+    from traffic.detector import roi_from_zones
+    cam = CameraConfig(camera_id="c", name="c", zones=[
+        Zone(id="A", type="lane", polygon=[(0.2, 0.5), (0.4, 0.5), (0.4, 0.7)]),
+        Zone(id="B", type="lane", polygon=[(0.5, 0.6), (0.6, 0.6), (0.6, 0.8)]),
+        Zone(id="X", type="ignore", polygon=[(0.0, 0.0), (0.1, 0.0), (0.1, 0.1)]),
+    ])
+    x1, y1, x2, y2 = roi_from_zones(cam, margin=0.05)
+    assert (round(x1, 2), round(y1, 2), round(x2, 2), round(y2, 2)) == (0.15, 0.45, 0.65, 0.85)
+    assert roi_from_zones(cam.model_copy(update={"crop_to_zones": False})) is None
+    assert roi_from_zones(CameraConfig(camera_id="c", name="c")) is None

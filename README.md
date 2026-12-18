@@ -28,6 +28,7 @@ Kamera / nagranie → YOLO26 + ByteTrack → FrameResult → moduły → FastAPI
 | `traffic/stats_store.py` | Zgromadzone wyniki: zapis statystyk sesji do `data/stats/`, historia z wyborem zakresu | Kamil |
 | `tools/manual_count.py`, `tools/verify_counts.py` | Weryfikacja z obserwacją: ręczne liczenie i porównanie z systemem, test jazdy pod prąd | wszyscy |
 | `Dockerfile`, `docker-compose.yml` | Uruchomienie całego systemu w kontenerze | wszyscy |
+| `.github/workflows/ci.yml` | GitHub Actions: testy, lint, build frontendu i obrazu Dockera przy każdej zmianie | wszyscy |
 
 Każdy moduł ma wersję bazową, która już działa (testy w `tests/`). Właściciel rozwija ją dalej;
 opis „Do rozwinięcia” znajduje się na początku każdego pliku.
@@ -141,6 +142,23 @@ Pomiar na laptopie z i5-10210U (YOLO26n + ByteTrack, bez nagrywania wyniku):
 
 Na mocniejszym CPU lub z kartą NVIDIA (`device=cuda:0`) wyniki będą wyraźnie lepsze.
 Do analizy na żywo wystarczy ~5–10 kl/s, więc `--stride 2` lub `3` w zupełności wystarczy.
+
+**Analiza tylko obszaru stref** (domyślnie włączona): YOLO dostaje prostokąt obejmujący strefy kamery
+(z marginesem 6%), a rozmiar wejścia maleje proporcjonalnie, więc pojazdy mają tyle samo pikseli co przy
+całym kadrze. Wyłączenie: `"crop_to_zones": false` w konfiguracji kamery. Pomiar (300 klatek, YOLO26n):
+
+| Kamera | Cały kadr | Obszar stref | Detekcje w strefach |
+|---|---|---|---|
+| Fresno (48% kadru) | 9,5 kl/s | 13,1 kl/s | 945 → 913 (−3%) |
+| Kauai (39% kadru) | 9,6 kl/s | 13,5 kl/s | 241 → 241 |
+
+Shibuya i Springboro mają strefy na prawie cały kadr – tam analizowany jest cały obraz.
+Pojazdy poza obszarem stref nie są liczone także w statystykach GIS.
+
+**Wznawianie transmisji**: zerwana transmisja na żywo (wygasły adres YouTube, przerwa w sieci) jest
+wznawiana automatycznie (po 2, 5, 10, 30, 60 s), z zachowaniem stanu modułów i ciągłego czasu.
+Sesja kończy się błędem dopiero po 10 nieudanych próbach z rzędu. Liczba wznowień: pole `reconnects`
+w `GET /api/sessions/{id}`.
 
 Optymalizacje potoku na żywo (18.12.2026, wyniki analizy bez zmian – sprawdzone odtworzeniem tracków
 trzech kamer, identyczne zdarzenia i liczniki):
