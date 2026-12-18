@@ -1,0 +1,104 @@
+/* Style uzupełniające motyw MUI (src/theme.js): siatki widoków, podgląd wideo z nakładką SVG, Leaflet. */
+:root {
+  --bg: #0b0f14;
+  --panel: #121820;
+  --panel-2: #18202a;
+  --line: #243040;
+  --text: #e6edf3;
+  --muted: #8b98a8;
+  --accent: #f5b301;
+  --green: #22c55e;
+  --amber: #f59e0b;
+  --red: #ef4444;
+  --mono: 'Roboto Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+}
+
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+
+/* ---------- logo: sygnalizator ---------- */
+.signal { display: flex; flex-direction: column; gap: 3px; padding: 5px; background: #000; border-radius: 7px;
+          box-shadow: 0 0 0 1px var(--line); }
+.signal i { width: 8px; height: 8px; border-radius: 50%; }
+.signal i:nth-child(1) { background: var(--red); box-shadow: 0 0 6px var(--red); }
+.signal i:nth-child(2) { background: var(--amber); box-shadow: 0 0 6px var(--amber); }
+.signal i:nth-child(3) { background: var(--green); box-shadow: 0 0 6px var(--green); }
+
+/* ---------- status sesji ---------- */
+.status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-left: 10px !important; }
+.status-dot.running { background: var(--green); animation: pulse 1.2s infinite; }
+.status-dot.starting { background: #38bdf8; animation: pulse 1.2s infinite; }
+.status-dot.error { background: var(--red); }
+@keyframes pulse { 50% { opacity: .3; } }
+
+/* ---------- siatki widoków ---------- */
+.grid-analysis {
+  display: grid; gap: 16px;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  grid-template-areas: "stats stats" "video side" "lanes side";
+  align-items: start;
+}
+.stats { grid-area: stats; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.video-area { grid-area: video; }
+.side { grid-area: side; }
+.lanes-area { grid-area: lanes; }
+@media (max-width: 1100px) {
+  .grid-analysis { grid-template-columns: minmax(0, 1fr); grid-template-areas: "stats" "video" "side" "lanes"; }
+}
+@media (max-width: 760px) {
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+}
+
+.grid-gis { display: grid; gap: 16px; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; }
+.grid-editor { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) 360px; align-items: start; }
+@media (max-width: 1100px) {
+  .grid-gis, .grid-editor { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---------- podgląd ---------- */
+.frame {
+  position: relative; width: 100%;
+  background: #000; border-radius: 8px; overflow: hidden;
+  aspect-ratio: 16 / 9;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.frame img, .frame canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
+.frame svg.zones { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.frame .placeholder {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  color: var(--muted); text-align: center; padding: 20px;
+}
+.frame .badge {
+  position: absolute; left: 10px; top: 10px;
+  display: inline-flex; align-items: center; gap: 6px;
+  background: rgba(0,0,0,.7); padding: 3px 10px; border-radius: 999px; font-size: 12px; color: var(--text);
+  backdrop-filter: blur(4px);
+}
+.frame .badge .rec { width: 8px; height: 8px; border-radius: 50%; background: var(--red); animation: pulse 1.2s infinite; }
+
+/* ---------- zdarzenia ---------- */
+.event-active { outline: 1px solid var(--red); animation: glow 1.5s infinite; }
+@keyframes glow { 50% { outline-color: transparent; } }
+
+/* ---------- mapa / wykres ---------- */
+.map { height: 520px; border-radius: 8px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--line); }
+@media (max-width: 1100px) { .map { height: 420px; } }
+.map .leaflet-container { background: #1a1f26; font-family: Roboto, 'Segoe UI', sans-serif; }
+/* ciemniejsze kafelki OSM dopasowane do motywu (markery w osobnej warstwie zachowują kolory) */
+.leaflet-tile-pane { filter: brightness(.72) contrast(1.05) saturate(.85); }
+.leaflet-container .leaflet-popup-content-wrapper, .leaflet-container .leaflet-popup-tip { background: var(--panel-2); color: var(--text);
+  box-shadow: 0 6px 24px rgba(0,0,0,.5); }
+.leaflet-container .leaflet-popup-content-wrapper { border: 1px solid var(--line); border-radius: 10px; }
+.leaflet-container .leaflet-popup-content { margin: 10px 12px; font-size: 13px; line-height: 1.45; }
+.leaflet-container a.leaflet-popup-close-button { color: var(--muted); }
+.leaflet-container .leaflet-tooltip { background: var(--panel-2); color: var(--text); border-color: var(--line); }
+.leaflet-container .leaflet-bar a { background: var(--panel-2); color: var(--text); border-bottom-color: var(--line); }
+.leaflet-container .leaflet-bar a:hover { background: #222c38; color: var(--text); }
+.leaflet-control-attribution { background: rgba(18,24,32,.8) !important; color: var(--muted); }
+.leaflet-container .leaflet-control-attribution a { color: #9ccfff; }
+.chart-box { height: 300px; }
+
+/* ---------- edytor stref ---------- */
+.editor-frame { cursor: crosshair; user-select: none; }
+.editor-frame.mode-select { cursor: default; }
+.editor-frame svg.zones { pointer-events: auto; touch-action: none; }

@@ -1,0 +1,116 @@
+"""5.3 Analityka GIS  –  właściciel: Kamil Krawczyk.
+
+Wersja bazowa:
+  * lokalizacja kamery (z konfiguracji) do pokazania na mapie Leaflet,
+  * agregacja liczby unikalnych pojazdów w przedziałach czasowych (bins),
+  * poziom natężenia (low/medium/high) do kolorowania znacznika,
+  * jeśli kamera ma homografię – bieżące pozycje pojazdów jako (lat, lon).
+Do rozwinięcia: heatmapa pozycji, eksport GeoJSON, progi natężenia zależne
+od typu drogi, zapis do bazy.
+"""
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from typing import Any
+
+from ..contracts import Event, FrameResult
+from ..counting import VehicleCounter
+from .base import AnalysisModule
+
+
+class GisModule(AnalysisModule):
+    name = "gis"
+
+    DEFAULT_THRESHOLDS = (10, 25)
+
+    def __init__(self, zones, bin_s: float = 60.0, thresholds: tuple[int, int] | None = None):
+        super().__init__(zones)
+        self.bin_s = bin_s
+        # pojazdów / minutę: < low, < medium, reszta high; najpierw progi kamery z konfiguracji
+        levels = thresholds or zones.camera.traffic_levels or self.DEFAULT_THRESHOLDS
+        self.thresholds = tuple(v * bin_s / 60.0 for v in levels)
+        self.calibrated = bool(thresholds or zones.camera.traffic_levels)
+        # Liczymy POJAZDY, nie ID trackera: tor musi trwać ≥ 1 s, a zgubiony i podjęty
+        # pod nowym ID pojazd jest sklejany (traffic/counting.py).
+        self.counter = VehicleCounter(zones.width, zones.height)
+        self._bins: dict[int, set[int]] = defaultdict(set)
+        # Klasa pojazdu potrafi "migać" między klatkami (car/truck) – liczymy głosy
+        # i każdy pojazd przypisujemy do klasy najczęstszej, żeby nie liczyć go dwa razy.
+        self._class_votes: dict[int, Counter] = defaultdict(Counter)
+        self._last_seen: dict[int, float] = {}     # tylko pojazdy z ostatnich bin_s (okno przesuwne)
+        self._cls_cache: dict[int, str] = {}       # klasa pojazdów, które zniknęły – bez ponownego liczenia głosów
+        self._first_bin: int | None = None
+        self._positions: list[dict[str, Any]] = []
+        self._last_ts = 0.0
+
+    def on_frame(self, frame: FrameResult) -> list[Event]:
+        b = int(frame.ts // self.bin_s)
+        if self._first_bin is None:
+            self._first_bin = b
+        self._last_ts = frame.ts
+        self._positions = []
+        vehicles = self.counter.update(frame)
+        for obj in frame.objects:
+            v = vehicles.get(obj.track_id)
+            if v is not None:
+                self._bins[b].add(v)
+                self._class_votes[v][obj.cls] += 1
+                self._last_seen[v] = frame.ts
+            geo = self.zones.to_geo(obj.anchor)
+            if geo:
+                self._positions.append({"track_id": obj.track_id, "cls": obj.cls, "lat": geo[0], "lon": geo[1]})
+        # pojazdy spoza okna: klasa zostaje ustalona na stałe, głosy i czas ostatniej obserwacji
+        # są zwalniane – w wielogodzinnej sesji słowniki nie rosną, a snapshot nie zwalnia
+        for v in [v for v, t in self._last_seen.items() if frame.ts - t > self.bin_s]:
+            del self._last_seen[v]
+            self._cls_cache[v] = self._cls(v)
+            del self._class_votes[v]
+        return []
+
+    def level(self, count: int) -> str:
+        lo, mid = self.thresholds
+        return "low" if count < lo else "medium" if count < mid else "high"
+
+    def _cls(self, vehicle: int) -> str:
+        votes = self._class_votes.get(vehicle)
+        return votes.most_common(1)[0][0] if votes else self._cls_cache[vehicle]
+
+    def current_count(self) -> int:
+        """Pojazdy z ostatnich `bin_s` sekund (okno przesuwne). Bieżący przedział
+        tuż po starcie jest prawie pusty, więc nie nadaje się do oceny natężenia."""
+        return sum(1 for t in self._last_seen.values() if self._last_ts - t <= self.bin_s)
+
+    def _bin_range(self) -> range:
+        if self._first_bin is None:
+            return range(0)
+        return range(self._first_bin, int(self._last_ts // self.bin_s) + 1)
+
+    def snapshot(self) -> dict[str, Any]:
+        cam = self.zones.camera
+        series = [
+            {
+                "t_start": b * self.bin_s,
+                "t_end": (b + 1) * self.bin_s,
+                "vehicles": len(ids),
+                "by_class": dict(Counter(self._cls(t) for t in ids)),
+            }
+            # także minuty bez pojazdów (0) – inaczej wykres zlepia przedziały sąsiadujące z luką
+            for b, ids in ((b, self._bins.get(b, ())) for b in self._bin_range())
+        ]
+        current = self.current_count()
+        return {
+            "camera": {
+                "camera_id": cam.camera_id,
+                "name": cam.name,
+                "location": cam.location.model_dump() if cam.location else None,
+            },
+            "bin_s": self.bin_s,
+            "thresholds": list(self.thresholds),
+            "thresholds_calibrated": self.calibrated,
+            "current_level": self.level(current),
+            "current_vehicles": current,
+            "total_vehicles": len(self._class_votes) + len(self._cls_cache),
+            "total_by_class": dict(Counter(self._cls_cache.values()) + Counter(self._cls(t) for t in self._class_votes)),
+            "series": series,
+            "positions": self._positions,
+        }

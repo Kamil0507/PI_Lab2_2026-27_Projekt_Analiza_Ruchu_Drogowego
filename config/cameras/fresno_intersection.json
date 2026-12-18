@@ -1,0 +1,208 @@
+{
+  "camera_id": "fresno_intersection",
+  "name": "Fresno, Kalifornia, USA – skrzyżowanie z sygnalizacją",
+  "source": "https://www.youtube.com/watch?v=sTF-6_xinUU",
+  "notes": "Widok wzdłuż pasów na sygnalizator – dobre do kolejek. Kanał prywatny (Friant Roulette), nakładki graficzne w kadrze. PST (UTC-8). Lokalizacja do ustalenia. STREFY: kierunki z 5 min ruchu nocą (2026-12-18). Pominięte: logo (lewy dół), zegar (prawy dół), odległe pasy (silne odblaski świateł). WERYFIKACJA 18.12.2026: dodano ignore na górny pasek tekstu (data, tytuł).",
+  "location": null,
+  "zones": [
+    {
+      "id": "BOX",
+      "type": "intersection_box",
+      "name": "Pole skrzyżowania",
+      "polygon": [
+        [
+          0.42,
+          0.6
+        ],
+        [
+          0.95,
+          0.58
+        ],
+        [
+          0.96,
+          0.655
+        ],
+        [
+          0.42,
+          0.675
+        ]
+      ],
+      "direction": null
+    },
+    {
+      "id": "W_OUT",
+      "type": "lane",
+      "name": "Wylot w lewo kadru (jezdnia pozioma)",
+      "polygon": [
+        [
+          0.05,
+          0.62
+        ],
+        [
+          0.4,
+          0.62
+        ],
+        [
+          0.4,
+          0.69
+        ],
+        [
+          0.05,
+          0.7
+        ]
+      ],
+      "direction": [
+        -1.0,
+        0.05
+      ]
+    },
+    {
+      "id": "S_IN",
+      "type": "lane",
+      "name": "Wlot spod kamery (na wprost / w lewo)",
+      "polygon": [
+        [
+          0.18,
+          0.88
+        ],
+        [
+          0.45,
+          0.74
+        ],
+        [
+          0.62,
+          0.685
+        ],
+        [
+          0.88,
+          0.67
+        ],
+        [
+          0.86,
+          0.73
+        ],
+        [
+          0.6,
+          0.8
+        ],
+        [
+          0.3,
+          0.98
+        ],
+        [
+          0.18,
+          0.98
+        ]
+      ],
+      "direction": [
+        0.94,
+        -0.33
+      ]
+    },
+    {
+      "id": "S_RT",
+      "type": "lane",
+      "name": "Pas do skrętu w prawo",
+      "polygon": [
+        [
+          0.87,
+          0.8
+        ],
+        [
+          0.95,
+          0.72
+        ],
+        [
+          0.99,
+          0.72
+        ],
+        [
+          0.97,
+          0.82
+        ]
+      ],
+      "direction": [
+        0.66,
+        -0.75
+      ]
+    },
+    {
+      "id": "X_LOGO",
+      "type": "ignore",
+      "name": "Logo (nakładka)",
+      "polygon": [
+        [
+          0.0,
+          0.71
+        ],
+        [
+          0.16,
+          0.71
+        ],
+        [
+          0.16,
+          1.0
+        ],
+        [
+          0.0,
+          1.0
+        ]
+      ],
+      "direction": null
+    },
+    {
+      "id": "X_ZEGAR",
+      "type": "ignore",
+      "name": "Zegar (nakładka)",
+      "polygon": [
+        [
+          0.745,
+          0.83
+        ],
+        [
+          0.97,
+          0.83
+        ],
+        [
+          0.97,
+          0.97
+        ],
+        [
+          0.745,
+          0.97
+        ]
+      ],
+      "direction": null
+    },
+    {
+      "id": "X_NAPIS",
+      "type": "ignore",
+      "name": "Data/godzina i tytuł transmisji",
+      "polygon": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          1.0,
+          0.0
+        ],
+        [
+          1.0,
+          0.045
+        ],
+        [
+          0.0,
+          0.045
+        ]
+      ],
+      "direction": null
+    }
+  ],
+  "homography": null,
+  "hidden": false,
+  "traffic_levels": [
+    20,
+    45
+  ]
+}

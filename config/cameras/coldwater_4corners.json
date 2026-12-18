@@ -1,0 +1,168 @@
+{
+  "camera_id": "coldwater_4corners",
+  "name": "Coldwater – 4 Corners (Chicago St & Monroe St), Michigan, USA",
+  "source": "https://www.youtube.com/watch?v=1H0iTzv2jiQ",
+  "notes": "Skrzyżowanie w centrum miasta, kamera miejska. Krople na obiektywie przy deszczu. EST (UTC-5). Współrzędne przybliżone. STREFY: bez kierunków: za mało danych (24 tory w 5 min, deszczowa noc, odblaski na obiektywie, 2026-12-18) – kierunki dopisać po nagraniu w dzień. Ramię dalekie pominięte (odblaski). WERYFIKACJA 18.12.2026: dodano ramię północne N (bez kierunku – brak danych) i ignore na logo CBPU.",
+  "location": {
+    "lat": 41.9403,
+    "lon": -85.0005,
+    "heading_deg": null
+  },
+  "zones": [
+    {
+      "id": "BOX",
+      "type": "intersection_box",
+      "name": "Pole skrzyżowania",
+      "polygon": [
+        [
+          0.33,
+          0.58
+        ],
+        [
+          0.7,
+          0.55
+        ],
+        [
+          0.76,
+          0.68
+        ],
+        [
+          0.64,
+          0.76
+        ],
+        [
+          0.36,
+          0.78
+        ]
+      ],
+      "direction": null
+    },
+    {
+      "id": "S",
+      "type": "lane",
+      "name": "Ramię pod kamerą (oba kierunki)",
+      "polygon": [
+        [
+          0.52,
+          0.78
+        ],
+        [
+          0.7,
+          0.73
+        ],
+        [
+          0.99,
+          0.95
+        ],
+        [
+          0.99,
+          0.99
+        ],
+        [
+          0.6,
+          0.99
+        ]
+      ],
+      "direction": null
+    },
+    {
+      "id": "W",
+      "type": "lane",
+      "name": "Ramię lewe (oba kierunki)",
+      "polygon": [
+        [
+          0.03,
+          0.66
+        ],
+        [
+          0.28,
+          0.64
+        ],
+        [
+          0.3,
+          0.8
+        ],
+        [
+          0.04,
+          0.84
+        ]
+      ],
+      "direction": null
+    },
+    {
+      "id": "E",
+      "type": "lane",
+      "name": "Ramię prawe (oba kierunki)",
+      "polygon": [
+        [
+          0.72,
+          0.55
+        ],
+        [
+          0.92,
+          0.52
+        ],
+        [
+          0.92,
+          0.66
+        ],
+        [
+          0.76,
+          0.67
+        ]
+      ],
+      "direction": null
+    },
+    {
+      "id": "N",
+      "type": "lane",
+      "name": "Ramię północne (tylko liczenie)",
+      "polygon": [
+        [
+          0.17,
+          0.31
+        ],
+        [
+          0.42,
+          0.3
+        ],
+        [
+          0.51,
+          0.44
+        ],
+        [
+          0.29,
+          0.49
+        ]
+      ],
+      "direction": null
+    },
+    {
+      "id": "X_LOGO",
+      "type": "ignore",
+      "name": "Logo CBPU",
+      "polygon": [
+        [
+          0.835,
+          0.0
+        ],
+        [
+          1.0,
+          0.0
+        ],
+        [
+          1.0,
+          0.1
+        ],
+        [
+          0.835,
+          0.1
+        ]
+      ],
+      "direction": null
+    }
+  ],
+  "homography": null,
+  "hidden": false,
+  "traffic_levels": null
+}

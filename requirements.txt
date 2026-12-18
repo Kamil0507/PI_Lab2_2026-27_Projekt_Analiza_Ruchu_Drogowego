@@ -1,0 +1,15 @@
+# PyTorch w wersji CPU instaluj osobno (mniejsza paczka):
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+ultralytics>=8.4      # YOLO26 + ByteTrack
+lap                   # wymagane przez ByteTrack
+yt-dlp                # transmisje YouTube jako źródło obrazu
+opencv-python
+numpy
+pandas
+scikit-fuzzy
+scipy                 # wymagane przez scikit-fuzzy
+networkx              # wymagane przez scikit-fuzzy (control)
+pydantic>=2
+fastapi
+uvicorn[standard]
+pytest

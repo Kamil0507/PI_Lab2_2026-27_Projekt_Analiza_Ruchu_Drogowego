@@ -1,0 +1,196 @@
+"""Konfiguracja kamery: lokalizacja, strefy (pasy, kierunki, pole skrzyżowania).
+
+Plik JSON w config/cameras/<camera_id>.json. Wielokąty w układzie 0..1
+(x / szerokość, y / wysokość), żeby konfiguracja działała przy każdej
+rozdzielczości strumienia.
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import tempfile
+from pathlib import Path
+from typing import Literal
+
+import cv2
+import numpy as np
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+# Identyfikatory trafiają do nazw plików – tylko bezpieczne znaki (bez / \\ ..).
+ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def is_valid_id(value: str) -> bool:
+    return bool(ID_RE.match(value))
+
+# ignore = obszar wykluczony z analizy: nakładki ekranowe (logo, zegar, reklama),
+# miejsca z fałszywymi detekcjami, drogi poza obserwowanym skrzyżowaniem
+ZoneType = Literal["lane", "direction", "intersection_box", "ignore"]
+
+
+class Zone(BaseModel):
+    id: str
+    type: ZoneType
+    name: str | None = None
+    polygon: list[tuple[float, float]] = Field(description="Wierzchołki w układzie 0..1")
+    direction: tuple[float, float] | None = Field(
+        default=None,
+        description="Dozwolony kierunek ruchu w układzie obrazu (dx, dy), np. (0, -1) = w górę kadru",
+    )
+
+    @field_validator("id")
+    @classmethod
+    def _check_id(cls, v: str) -> str:
+        if not is_valid_id(v):
+            raise ValueError("id strefy: tylko litery, cyfry, _ i - (maks. 64 znaki)")
+        return v
+
+    @field_validator("polygon")
+    @classmethod
+    def _check_polygon(cls, v: list[tuple[float, float]]) -> list[tuple[float, float]]:
+        if len(v) < 3:
+            raise ValueError("wielokąt musi mieć co najmniej 3 wierzchołki")
+        if any(not (0 <= x <= 1 and 0 <= y <= 1) for x, y in v):
+            raise ValueError("współrzędne wielokąta muszą być w zakresie 0..1")
+        return v
+
+    @field_validator("direction")
+    @classmethod
+    def _check_direction(cls, v: tuple[float, float] | None) -> tuple[float, float] | None:
+        if v is not None and math.hypot(*v) == 0:
+            raise ValueError("kierunek nie może być wektorem zerowym")
+        return v
+
+    def to_pixels(self, width: int, height: int) -> np.ndarray:
+        return np.array([[x * width, y * height] for x, y in self.polygon], dtype=np.float32)
+
+
+class GeoLocation(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    heading_deg: float | None = Field(default=None, description="Kierunek patrzenia kamery (0 = północ)")
+
+
+class Homography(BaseModel):
+    """Opcjonalne: min. 4 punkty obraz (0..1) <-> mapa (lat, lon) do rzutowania na mapę."""
+    image_points: list[tuple[float, float]]
+    geo_points: list[tuple[float, float]]
+
+    @model_validator(mode="after")
+    def _check_pairs(self) -> "Homography":
+        if len(self.image_points) != len(self.geo_points):
+            raise ValueError("homography: tyle samo punktów obrazu i mapy")
+        if len(self.image_points) < 4:
+            raise ValueError("homography: potrzeba co najmniej 4 par punktów")
+        return self
+
+
+class CameraConfig(BaseModel):
+    camera_id: str
+    name: str
+    source: str | None = Field(default=None, description="URL strumienia, link YouTube lub ścieżka do nagrania")
+    notes: str | None = None
+    location: GeoLocation | None = None
+    zones: list[Zone] = []
+    homography: Homography | None = None
+    hidden: bool = Field(default=False, description="Szablon/kamera robocza – niewidoczna w GUI i pomijana przez check_cameras")
+    traffic_levels: tuple[int, int] | None = Field(
+        default=None,
+        description="Progi natężenia [pojazdów/min]: poniżej 1. = małe, poniżej 2. = średnie, wyżej = duże. "
+                    "Zależą od drogi, więc ustawia się je dla każdej kamery (None = domyślne modułu GIS).",
+    )
+
+    @field_validator("camera_id")
+    @classmethod
+    def _check_camera_id(cls, v: str) -> str:
+        if not is_valid_id(v):
+            raise ValueError("camera_id: tylko litery, cyfry, _ i - (maks. 64 znaki)")
+        return v
+
+    @field_validator("traffic_levels")
+    @classmethod
+    def _check_levels(cls, v: tuple[int, int] | None) -> tuple[int, int] | None:
+        if v is not None and not (0 < v[0] < v[1]):
+            raise ValueError("traffic_levels: dwie liczby dodatnie, pierwsza mniejsza od drugiej")
+        return v
+
+    @field_validator("zones")
+    @classmethod
+    def _unique_zone_ids(cls, v: list[Zone]) -> list[Zone]:
+        ids = [z.id for z in v]
+        dup = {i for i in ids if ids.count(i) > 1}
+        if dup:
+            raise ValueError(f"powtórzone id stref: {', '.join(sorted(dup))}")
+        return v
+
+    def zones_of(self, type_: ZoneType) -> list[Zone]:
+        return [z for z in self.zones if z.type == type_]
+
+    @classmethod
+    def load(cls, path: str | Path) -> "CameraConfig":
+        return cls.model_validate(json.loads(Path(path).read_text(encoding="utf-8")))
+
+    def save(self, path: str | Path) -> None:
+        """Zapis atomowy: równoległy odczyt nigdy nie zobaczy połowy pliku."""
+        path = Path(path)
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.stem}.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(self.model_dump_json(indent=2))
+            os.replace(tmp, path)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+
+
+class ZoneIndex:
+    """Strefy przeliczone na piksele + szybkie zapytania geometryczne."""
+
+    def __init__(self, camera: CameraConfig, width: int, height: int):
+        self.camera = camera
+        self.width, self.height = width, height
+        self._poly = {z.id: z.to_pixels(width, height) for z in camera.zones}
+        self._by_id = {z.id: z for z in camera.zones}
+        self._H = None
+        if camera.homography:
+            src = np.array([[x * width, y * height] for x, y in camera.homography.image_points], np.float32)
+            dst = np.array([[lon, lat] for lat, lon in camera.homography.geo_points], np.float32)
+            self._H, _ = cv2.findHomography(src, dst)
+
+    def zone(self, zone_id: str) -> Zone:
+        return self._by_id[zone_id]
+
+    def polygon(self, zone_id: str) -> np.ndarray:
+        return self._poly[zone_id]
+
+    def contains(self, zone_id: str, point: tuple[float, float]) -> bool:
+        return cv2.pointPolygonTest(self._poly[zone_id], (float(point[0]), float(point[1])), False) >= 0
+
+    def ignored(self, point: tuple[float, float]) -> bool:
+        """Czy punkt leży w strefie wykluczonej z analizy."""
+        return any(self.contains(z.id, point) for z in self.camera.zones if z.type == "ignore")
+
+    @property
+    def has_ignore(self) -> bool:
+        return any(z.type == "ignore" for z in self.camera.zones)
+
+    def zones_at(self, point: tuple[float, float], type_: ZoneType | None = None) -> list[Zone]:
+        return [z for z in self.camera.zones if (type_ is None or z.type == type_) and self.contains(z.id, point)]
+
+    def to_geo(self, point: tuple[float, float]) -> tuple[float, float] | None:
+        """Piksel -> (lat, lon). None, jeśli kamera nie ma homografii."""
+        if self._H is None:
+            return None
+        lon, lat = cv2.perspectiveTransform(np.array([[point]], np.float32), self._H)[0, 0]
+        return float(lat), float(lon)
+
+
+def angle_between(v1: tuple[float, float], v2: tuple[float, float]) -> float:
+    """Kąt w stopniach (0..180) między dwoma wektorami."""
+    n1, n2 = math.hypot(*v1), math.hypot(*v2)
+    if n1 == 0 or n2 == 0:
+        return 0.0
+    cos = (v1[0] * v2[0] + v1[1] * v2[1]) / (n1 * n2)
+    return math.degrees(math.acos(max(-1.0, min(1.0, cos))))

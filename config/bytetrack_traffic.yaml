@@ -1,0 +1,11 @@
+# ByteTrack dostrojony pod kamery drogowe (pomiar: tools/audit_analysis.py, 18.12.2026).
+# Względem domyślnego bytetrack.yaml: dłuższa pamięć zgubionego toru (zasłonięcia przez pieszych
+# i inne pojazdy) i wyższy próg założenia nowego toru (mniej krótkich śmieciowych ID).
+# Na 120 s Shibuyi: 131 → 100 ID, tory < 0.5 s: 37% → 21%.
+tracker_type: bytetrack
+track_high_thresh: 0.25   # 1. etap dopasowania
+track_low_thresh: 0.1     # 2. etap: słabe detekcje podtrzymują istniejące tory (wymaga conf detektora ≤ 0.1)
+new_track_thresh: 0.35    # nowy tor tylko z pewnej detekcji
+track_buffer: 60          # ile przetworzonych klatek pamiętać zgubiony tor
+match_thresh: 0.8
+fuse_score: True

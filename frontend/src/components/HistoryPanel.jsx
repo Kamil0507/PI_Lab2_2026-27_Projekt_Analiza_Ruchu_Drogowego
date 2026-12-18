@@ -1,0 +1,208 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Bar } from 'react-chartjs-2'
+import {
+  Alert, Box, Card, CardContent, CardHeader, Checkbox, FormControlLabel, IconButton, MenuItem, Stack, Table, TableBody,
+  TableCell, TableContainer, TableHead, TableRow, TextField, Tooltip, Typography,
+} from '@mui/material'
+import RefreshIcon from '@mui/icons-material/Refresh'
+import { api } from '../api'
+import { COLORS, MONO } from '../theme'
+import { axis, CLASS, fluidityColor, LEGEND, TOOLTIP } from '../lib/charts'
+
+// Historia natężenia ze wszystkich zapisanych sesji kamery (specyfikacja 5.3: wybrane przedziały czasu,
+// zgromadzone wyniki). Dane: GET /api/cameras/{id}/history, pliki data/stats/.
+const RANGES = [
+  { v: 1, label: 'Ostatnia godzina' },
+  { v: 6, label: 'Ostatnie 6 h' },
+  { v: 24, label: 'Ostatnia doba' },
+  { v: 24 * 7, label: 'Ostatnie 7 dni' },
+  { v: 24 * 30, label: 'Ostatnie 30 dni' },
+  { v: 'custom', label: 'Własny zakres…' },
+]
+const BINS = [
+  { v: 60, label: '1 min' },
+  { v: 300, label: '5 min' },
+  { v: 900, label: '15 min' },
+  { v: 3600, label: '1 godzina' },
+  { v: 86400, label: '1 doba' },
+]
+// domyślny przedział dobrany do zakresu, żeby wykres miał rozsądną liczbę słupków
+const DEFAULT_BIN = { 1: 60, 6: 300, 24: 900, 168: 3600, 720: 86400 }
+
+const pad = (n) => String(n).padStart(2, '0')
+const toLocalInput = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+const fmtStamp = (t, bin) => {
+  const d = new Date(t * 1000)
+  const day = `${pad(d.getDate())}.${pad(d.getMonth() + 1)}`
+  if (bin >= 86400) return day
+  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`
+  return bin >= 3600 ? `${day} ${hm}` : hm
+}
+
+export default function HistoryPanel({ camera, liveHere }) {
+  const [range, setRange] = useState(24)
+  const [bin, setBin] = useState(900)
+  const [custom, setCustom] = useState(() => {
+    const to = new Date()
+    return { from: toLocalInput(new Date(to - 24 * 3600e3)), to: toLocalInput(to) }
+  })
+  const [withRecordings, setWithRecordings] = useState(false)
+  const [data, setData] = useState(null)
+  const [error, setError] = useState(null)
+
+  const load = useCallback(() => {
+    const params = { bin_s: bin, kinds: withRecordings ? 'live,video,replay' : 'live' }
+    if (range === 'custom') {
+      params.from = new Date(custom.from).getTime() / 1000
+      params.to = new Date(custom.to).getTime() / 1000
+      if (!(params.from < params.to)) { setError('Początek zakresu musi być przed końcem'); return }
+    } else {
+      params.hours = range
+    }
+    api.history(camera.camera_id, params)
+      .then((d) => { setData(d); setError(null) })
+      .catch((e) => setError(e.message))
+  }, [camera.camera_id, range, bin, custom, withRecordings])
+
+  useEffect(() => {
+    load()
+    if (!liveHere || range === 'custom') return undefined
+    const t = setInterval(load, 30000) // trwa analiza tej kamery – dociągamy nowe przedziały
+    return () => clearInterval(t)
+  }, [load, liveHere, range])
+
+  const series = data?.series || []
+  const classes = Object.keys(CLASS).filter((c) => series.some((b) => b.by_class[c]))
+  const chartData = {
+    labels: series.map((b) => fmtStamp(b.t, data.bin_s)),
+    datasets: classes.map((c) => ({
+      label: CLASS[c].label, data: series.map((b) => b.by_class[c] || 0), backgroundColor: CLASS[c].color, borderRadius: 3,
+    })),
+  }
+  const options = {
+    maintainAspectRatio: false,
+    animation: false,
+    scales: {
+      x: axis(`czas (przedziały ${BINS.find((b) => b.v === data?.bin_s)?.label || ''})`, { stacked: true }),
+      y: axis('liczba pojazdów', { stacked: true, beginAtZero: true, ticks: { color: COLORS.muted, precision: 0 } }),
+    },
+    plugins: { legend: LEGEND, tooltip: TOOLTIP },
+  }
+  const sum = data?.summary
+
+  return (
+    <Card sx={{ gridColumn: '1 / -1' }}>
+      <CardHeader
+        title="Historia natężenia"
+        subheader="Zgromadzone wyniki wszystkich sesji tej kamery – zostają po restarcie serwera"
+        action={<Tooltip title="Odśwież"><IconButton onClick={load}><RefreshIcon /></IconButton></Tooltip>}
+      />
+      <CardContent>
+        <Stack direction="row" spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap', mb: 2, alignItems: 'center' }}>
+          <TextField select size="small" label="Zakres" value={range} sx={{ minWidth: 180 }}
+                     onChange={(e) => {
+                       const v = e.target.value
+                       setRange(v)
+                       if (DEFAULT_BIN[v]) setBin(DEFAULT_BIN[v])
+                     }}>
+            {RANGES.map((r) => <MenuItem key={r.v} value={r.v}>{r.label}</MenuItem>)}
+          </TextField>
+          {range === 'custom' && (
+            <>
+              <TextField size="small" type="datetime-local" label="Od" value={custom.from}
+                         onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))} slotProps={{ inputLabel: { shrink: true } }} />
+              <TextField size="small" type="datetime-local" label="Do" value={custom.to}
+                         onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))} slotProps={{ inputLabel: { shrink: true } }} />
+            </>
+          )}
+          <TextField select size="small" label="Przedział" value={bin} onChange={(e) => setBin(e.target.value)} sx={{ minWidth: 130 }}>
+            {BINS.map((b) => <MenuItem key={b.v} value={b.v}>{b.label}</MenuItem>)}
+          </TextField>
+          <Tooltip title="Nagrania i tracki mają czas analizy, nie czas rzeczywisty obserwacji">
+            <FormControlLabel control={<Checkbox size="small" checked={withRecordings} onChange={(e) => setWithRecordings(e.target.checked)} />}
+                              label="także nagrania i tracki" />
+          </Tooltip>
+        </Stack>
+
+        {error && <Alert severity="error" variant="outlined" sx={{ mb: 2 }}>{error}</Alert>}
+
+        {!series.length ? (
+          <Typography color="text.secondary" align="center" sx={{ py: 4 }}>
+            Brak zapisanych wyników w tym zakresie. Statystyki zapisują się automatycznie podczas analizy (co 30 s).
+          </Typography>
+        ) : (
+          <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 2fr) minmax(0, 1fr)' } }}>
+            <div className="chart-box"><Bar data={chartData} options={options} /></div>
+            <Box>
+              <Table size="small">
+                <TableBody>
+                  <Row k="Pojazdy w zakresie" v={sum.vehicles} strong />
+                  <Row k="Średnio na godzinę obserwacji" v={sum.per_hour ?? '–'} />
+                  <Row k="Szczyt" v={sum.peak ? `${sum.peak.vehicles} (${fmtStamp(sum.peak.t, data.bin_s)})` : '–'} />
+                  <Row k="Czas obserwacji" v={`${sum.observed_min} min`} />
+                  <Row k="Sesje analizy" v={sum.sessions} />
+                  {Object.entries(sum.by_class).map(([c, n]) => <Row key={c} k={CLASS[c]?.label || c} v={n} />)}
+                </TableBody>
+              </Table>
+            </Box>
+            <TableContainer sx={{ maxHeight: 260 }}>
+              <Table size="small" stickyHeader>
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Przedział</TableCell>
+                    <TableCell align="right">Razem</TableCell>
+                    {classes.map((c) => <TableCell key={c} align="right">{CLASS[c].label}</TableCell>)}
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {[...series].reverse().map((b) => (
+                    <TableRow key={b.t} hover>
+                      <TableCell sx={{ fontFamily: MONO }}>{fmtStamp(b.t, Math.min(data.bin_s, 3600))}</TableCell>
+                      <TableCell align="right" sx={{ fontFamily: MONO, fontWeight: 600 }}>{b.vehicles}</TableCell>
+                      {classes.map((c) => <TableCell key={c} align="right" sx={{ fontFamily: MONO }}>{b.by_class[c] || 0}</TableCell>)}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+            {data.lanes.length > 0 && (
+              <TableContainer>
+                <Table size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Pas</TableCell>
+                      <TableCell align="right">Pojazdy</TableCell>
+                      <TableCell align="right">Śr. kolejka</TableCell>
+                      <TableCell align="right">Płynność</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {data.lanes.map((l) => (
+                      <TableRow key={l.lane_id}>
+                        <TableCell sx={{ fontWeight: 600 }}>{l.lane_id}</TableCell>
+                        <TableCell align="right" sx={{ fontFamily: MONO }}>{l.vehicles}</TableCell>
+                        <TableCell align="right" sx={{ fontFamily: MONO }}>{l.queue ?? '–'}</TableCell>
+                        <TableCell align="right" sx={{ fontFamily: MONO, color: fluidityColor(l.fluidity) }}>
+                          {l.fluidity == null ? '–' : `${Math.round(l.fluidity * 100)}%`}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            )}
+          </Box>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+function Row({ k, v, strong }) {
+  return (
+    <TableRow>
+      <TableCell sx={{ color: 'text.secondary', pl: 0 }}>{k}</TableCell>
+      <TableCell align="right" sx={{ fontFamily: MONO, fontWeight: strong ? 700 : 400, fontSize: strong ? 18 : undefined, pr: 0 }}>{v}</TableCell>
+    </TableRow>
+  )
+}

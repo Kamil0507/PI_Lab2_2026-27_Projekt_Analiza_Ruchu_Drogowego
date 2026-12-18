@@ -1,0 +1,13 @@
+# Uruchomienie całego systemu jednym poleceniem:  docker compose up --build
+services:
+  app:
+    build: .
+    image: analiza-ruchu:latest
+    ports:
+      - "8000:8000"
+    volumes:
+      # nagrania, tracki i zgromadzona historia statystyk zostają na dysku gospodarza
+      - ./data:/app/data
+      # konfiguracja kamer i strefy zmieniane w edytorze GUI
+      - ./config/cameras:/app/config/cameras
+    restart: unless-stopped

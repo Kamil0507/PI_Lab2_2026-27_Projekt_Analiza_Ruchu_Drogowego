@@ -1,0 +1,294 @@
+# Inteligentny system analizy ruchu drogowego
+
+Aplikacja webowa do analizy ruchu na podstawie obrazu z kamery miejskiej.
+Detekcja i śledzenie pojazdów: **YOLO26 + ByteTrack** (Ultralytics).
+
+```
+Kamera / nagranie → YOLO26 + ByteTrack → FrameResult → moduły → FastAPI → React
+```
+
+## Struktura
+
+| Ścieżka | Co to jest | Właściciel |
+|---|---|---|
+| `traffic/contracts.py` | **Wspólny kontrakt danych** (`TrackedObject`, `FrameResult`, `Event`). Zmiany ustalamy razem. | wszyscy |
+| `traffic/detector.py` | YOLO26 + ByteTrack → `FrameResult` | Oskar |
+| `traffic/zones.py` | Konfiguracja kamery i stref, geometria, homografia | wszyscy |
+| `traffic/history.py` | Historia położeń, prędkość, przesunięcie | wszyscy |
+| `traffic/pipeline.py` | Pętla przetwarzania, tryb nagrania i odtwarzania tracków | wszyscy |
+| `traffic/modules/anomalies.py` | 5.1 Jazda pod prąd, blokowanie skrzyżowania, logika rozmyta | Bartosz |
+| `traffic/modules/prediction.py` | 5.2 Trajektorie i predykcja | Oskar |
+| `traffic/modules/gis.py` | 5.3 Mapa, natężenie, szeregi czasowe | Kamil |
+| `traffic/modules/lanes.py` | 5.4 Pasy: liczba pojazdów, kolejka, płynność | Patryk |
+| `backend/main.py` | API REST + WebSocket + podgląd MJPEG | wszyscy |
+| `config/cameras/*.json` | Kamery: źródło, lokalizacja, strefy (współrzędne 0..1) | wszyscy |
+| `tools/run_video.py` | CLI do przetwarzania nagrań | wszyscy |
+| `tools/record_stream.py`, `tools/zones_preview.py`, `tools/check_zones.py`, `tools/check_cameras.py`, `tools/audit_analysis.py` | Nagrywanie kamer, podgląd stref i torów, sprawdzanie stref, test kamer, audyt jakości analizy | wszyscy |
+| `traffic/counting.py` | Zliczanie pojazdów odporne na błędy trackera (GIS, pasy) | Kamil, Patryk |
+| `traffic/stats_store.py` | Zgromadzone wyniki: zapis statystyk sesji do `data/stats/`, historia z wyborem zakresu | Kamil |
+| `tools/manual_count.py`, `tools/verify_counts.py` | Weryfikacja z obserwacją: ręczne liczenie i porównanie z systemem, test jazdy pod prąd | wszyscy |
+| `Dockerfile`, `docker-compose.yml` | Uruchomienie całego systemu w kontenerze | wszyscy |
+
+Każdy moduł ma wersję bazową, która już działa (testy w `tests/`). Właściciel rozwija ją dalej;
+opis „Do rozwinięcia” znajduje się na początku każdego pliku.
+
+## Uruchomienie w Dockerze
+
+Wymaga Docker Desktop (Windows/macOS) albo Docker Engine (Linux):
+
+```powershell
+docker compose up --build
+```
+
+Potem otwórz http://localhost:8000. Obraz zawiera zbudowany frontend, backend i wagi YOLO26n/26s
+(PyTorch CPU). Katalogi `data/` (nagrania, tracki, historia statystyk) i `config/cameras/` są montowane
+z dysku, więc wyniki i zmiany stref zostają po zatrzymaniu kontenera.
+
+## Instalacja (Windows, CPU)
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+.venv\Scripts\python -m pip install -r requirements.txt
+```
+
+Wagi `yolo26n.pt` pobierają się automatycznie przy pierwszym uruchomieniu.
+
+Klatki referencyjne kamer (`config/cameras/*.jpg`) nie są w repozytorium – to kadry z cudzych transmisji.
+Po sklonowaniu otwórz Edytor stref i kliknij „Nowa klatka ze źródła” (albo `POST /api/cameras/{id}/snapshot`).
+
+## Użycie
+
+Przetworzenie nagrania (zapisuje tracki i nagranie z nałożonymi wynikami):
+
+```powershell
+.venv\Scripts\python tools\run_video.py --camera config\cameras\example.json --source data\videos\nagranie.mp4 --tracks-out data\out\nagranie.tracks.jsonl --video-out data\out\nagranie.annotated.mp4
+```
+
+**Praca nad modułem bez YOLO:** raz przetwórz nagranie do `tracks.jsonl`, potem odtwarzaj same tracki.
+To trwa sekundy zamiast minut:
+
+```powershell
+.venv\Scripts\python tools\run_video.py --camera config\cameras\example.json --replay data\out\nagranie.tracks.jsonl
+```
+
+Backend:
+
+```powershell
+.venv\Scripts\python -m uvicorn backend.main:app --reload
+```
+
+Dokumentacja API: http://localhost:8000/docs
+
+Testy:
+
+```powershell
+.venv\Scripts\python -m pytest
+```
+
+## Interfejs (GUI)
+
+Frontend w React (Vite) leży w katalogu `frontend/`. Potrzebny jest Node.js 20 lub nowszy.
+
+Ma trzy zakładki:
+
+- **Analiza**: wybór źródła (transmisja na żywo, nagranie albo zapisane tracki), start i stop analizy,
+  podgląd z ramkami, trajektoriami i predykcją, liczniki, zdarzenia z poziomem zagrożenia
+  oraz statystyki pasów.
+- **Mapa i statystyki**: mapa kamer (Leaflet + OpenStreetMap) z kolorem natężenia,
+  wykres bieżącej sesji (Chart.js) i **historia natężenia**: zgromadzone wyniki wszystkich sesji kamery
+  z wyborem zakresu (ostatnia godzina … 30 dni albo własny od–do) i przedziału (1 min … 1 doba),
+  wykres w czasie zegarowym, tabela przedziałów, podsumowanie (suma, średnia na godzinę, szczyt, klasy)
+  i tabela pasów. Statystyki każdej sesji zapisują się co 30 s do `data/stats/<kamera>/<sesja>.json`
+  i przetrwają restart serwera (API: `GET /api/cameras/{id}/history?hours=24&bin_s=900`).
+- Zdarzenia: nowe zdarzenie pokazuje powiadomienie w rogu ekranu w kolorze poziomu zagrożenia.
+  Do oceny zagrożenia liczą się pojazdy w otoczeniu zdarzenia (30% szerokości kadru), nie w całym kadrze.
+- Pasy: karty pasów i wykres **porównania pasów** w oknie 5 min / 15 min / 1 h / cała sesja
+  (pojazdy i płynność, w podpowiedzi średnia kolejka).
+- **Edytor stref**: rysowanie wielokątów myszką, przeciąganie i dodawanie wierzchołków,
+  ustawianie kierunku strzałką, typ, nazwa i lokalizacja kamery. Pobiera nową klatkę ze źródła
+  i zapisuje do `config/cameras/<id>.json`.
+
+**Uruchomienie jedną komendą** (backend serwuje zbudowany frontend):
+
+```powershell
+cd frontend; npm install; npm run build; cd ..
+.venv\Scripts\python -m uvicorn backend.main:app --port 8000
+```
+
+Potem otwórz http://localhost:8000.
+
+**Praca nad frontendem** (z automatycznym przeładowaniem). Najpierw backend jak wyżej, a w drugim terminalu:
+
+```powershell
+cd frontend; npm run dev
+```
+
+Potem otwórz http://localhost:5173. Zapytania `/api` i `/ws` są przekierowywane na :8000.
+
+## Wydajność na CPU
+
+- `--model yolo26n.pt` (najszybszy) lub `yolo26s.pt` (dokładniejszy).
+- `--stride 2` lub `3`: przetwarza co 2. lub 3. klatkę. ByteTrack radzi sobie z tym dobrze.
+- `--imgsz 480`: mniejsza rozdzielczość wejścia daje szybsze działanie, ale słabiej wykrywa małe obiekty.
+Pomiar na laptopie z i5-10210U (YOLO26n + ByteTrack, bez nagrywania wyniku):
+
+| Wariant | kl/s |
+|---|---|
+| PyTorch CPU, `imgsz 640` | 8,2 |
+| PyTorch CPU, `imgsz 480` | 11,7 |
+| OpenVINO, `imgsz 640` | 4,0 (na tym sprzęcie wolniej, nie warto) |
+
+Na mocniejszym CPU lub z kartą NVIDIA (`device=cuda:0`) wyniki będą wyraźnie lepsze.
+Do analizy na żywo wystarczy ~5–10 kl/s, więc `--stride 2` lub `3` w zupełności wystarczy.
+
+Optymalizacje potoku na żywo (18.12.2026, wyniki analizy bez zmian – sprawdzone odtworzeniem tracków
+trzech kamer, identyczne zdarzenia i liczniki):
+
+- **Odczyt obrazu w osobnym wątku** (`iter_frames`): YOLO nie czeka na dekoder ani na sieć/HLS.
+  Na żywo, gdy analiza nie nadąża, starsze klatki są odrzucane i bierzemy zawsze najnowszą –
+  analiza zostaje w czasie rzeczywistym zamiast narastającego opóźnienia (`frames_dropped` w stanie sesji).
+  Nagrania są czytane klatka w klatkę jak dotąd. Pomijane przez `stride` klatki są tylko dekodowane (`grab`).
+- **Podgląd MJPEG tylko dla widzów**: bez otwartego podglądu nie rysujemy i nie kodujemy JPEG
+  (~15 ms na klatkę 720p). Strumień jest generatorem asynchronicznym, więc nie blokuje wątku na widza.
+- **Rysowanie**: warstwa stref liczona raz na kamerę (10,9 → 6,5 ms), bez serializacji
+  stanu modułów w każdej klatce.
+- **Moduły**: predykcja buduje listy trajektorii dopiero na żądanie API (2,3 → 1,0 ms na klatkę;
+  odtworzenie 10 min Shibuyi: 35 → 9 s).
+- Podgląd pokazuje dokładnie to, co widziały moduły (bez obiektów ze stref `ignore`).
+
+Pomiar całego potoku (Shibuya 720p, YOLO26n `imgsz 640`, `stride 2`, 150 klatek; w tle działała
+druga analiza na żywo, więc liczby są niższe niż na wolnym CPU – porównanie naprzemienne, 2 przebiegi):
+
+| Wariant | kl/s |
+|---|---|
+| przed zmianami (podgląd zawsze kodowany) | 4,6 / 5,9 |
+| po zmianach, podgląd otwarty | 5,5 / 6,6 |
+| po zmianach, bez podglądu | 6,6 / 6,7 |
+
+Liczba wątków PyTorch (`--threads`, domyślnie 7 z Ultralytics): 4 i 6 wątków dały wyniki w granicach
+szumu pomiaru (4,4–7,2 kl/s), więc domyślne ustawienie zostaje.
+
+## Kamery
+
+Publiczne transmisje na żywo z YouTube. W `source` wystarczy wpisać link do transmisji,
+a pipeline sam zamienia go na strumień (`traffic/sources.py`, yt-dlp).
+Wszystkie sprawdzone 18.12.2026: działają w 720p, a YOLO26 wykrywa na nich pojazdy.
+
+| Plik w `config/cameras/` | Miejsce | Do czego najlepsza |
+|---|---|---|
+| `springboro_741_73` | Springboro, Ohio, USA – miejska kamera drogowa | pasy (widok z góry, oznakowanie pasów) |
+| `springboro_741_lytle` | Springboro, Ohio, USA | pasy, druga lokalizacja |
+| `jackson_town_square` | Jackson Hole, Wyoming, USA | skrzyżowanie w centrum, blokowanie, ogólna demonstracja |
+| `halifax_armdale` | Halifax, Kanada – rondo z wysoka | trajektorie, predykcja, jazda pod prąd (pojazdy małe → yolo26s / imgsz 960) |
+| `shibuya_crossing` | Tokio – Shibuya Crossing | duży ruch, autobusy; dzień, gdy w Polsce noc/rano |
+| `fresno_intersection` | Fresno, Kalifornia, USA | kolejki przed sygnalizatorem |
+| `lihue_kaumualii` | Kauai, Hawaje, USA | droga główna z pasami do skrętu |
+| `coldwater_4corners` | Coldwater, Michigan, USA | skrzyżowanie w centrum miasta |
+
+Obok każdej konfiguracji leży `<id>.jpg`, czyli klatka referencyjna do rysowania stref.
+`example.json` to szablon nowej kamery: ma `"hidden": true`, więc nie pojawia się w GUI ani w `check_cameras.py` (skopiuj go i usuń to pole).
+Strefy ma każda kamera (podgląd wszystkich: `data/out/strefy_wszystkie_kamery.jpg`).
+Wyznaczono je z kilkuminutowych nagrań (18.12.2026): tory pojazdów nałożone na klatkę pokazują,
+gdzie i w którą stronę faktycznie się jeździ. Potem każdą konfigurację sprawdzono odtworzeniem
+(`tools\check_zones.py`): na zwykłym ruchu 0 alarmów, na nagraniu odtworzonym od końca – alarmy jazdy pod prąd.
+
+| Kamera | Strefy | Pewność |
+|---|---|---|
+| `springboro_741_73` | pole skrzyżowania (bez linii zatrzymania wlotu NW), 3 pasy z kierunkiem, 2 wloty | sprawdzone, 0 fałszywych alarmów |
+| `shibuya_crossing` | pole skrzyżowania, wloty i wyloty wszystkich 5 ramion – 8 pasów z kierunkiem (ruch lewostronny), ignore: telebim, plac przy stacji | sprawdzone na 25 min ruchu; ramię wschodnie ginie za drzewem, więc ma mało danych |
+| `lihue_kaumualii` | 2 jezdnie z kierunkiem, ignore: reklama, pasek, widżet pogody | sprawdzone; skrzyżowanie poza kadrem |
+| `fresno_intersection` | pole skrzyżowania, 3 pasy z kierunkiem, ignore: logo, zegar, napis u góry | sprawdzone |
+| `jackson_town_square` | pole skrzyżowania, 5 pasów z kierunkiem (wlot i wylot zachodni, wschodni, wlot południowy), 2 bez, ignore: napis u góry | sprawdzone, ale mało ruchu nocą |
+| `halifax_armdale` | rondo + 8 sektorów pierścienia (kierunek przeciwny do wskazówek zegara), ignore: napisy | **z geometrii, niesprawdzone** – nocą YOLO nie widzi aut z tej wysokości |
+| `coldwater_4corners` | pole skrzyżowania, 4 ramiona bez kierunku, ignore: logo | za mało danych na kierunki (deszcz, odblaski); ramię N bez ani jednego toru |
+| `springboro_741_lytle` | 3 strefy tylko do liczenia | za mało danych (6 aut w 5 min) |
+
+Trzy ostatnie warto poprawić po nagraniu w dzień:
+`tools\record_stream.py` → `tools\run_video.py --tracks-out` → `tools\zones_preview.py --tracks ... --grid` →
+narysuj w GUI (Edytor stref) → `tools\check_zones.py`.
+Strefa z kierunkiem musi być na tyle długa, żeby pojazd był w niej ponad 1 s – w krótkich strefach
+(np. `W_OUT`, `N_IN` w Shibuyi) szybki pojazd jadący pod prąd może nie zostać wykryty.
+
+Kamery w USA najlepiej nagrywać po 15:00 czasu polskiego (tam jest wtedy dzień).
+W Tokio dzień trwa mniej więcej od północy do 9:00 czasu polskiego.
+
+**Nagrywanie klipów do weryfikacji** (stałe nagrania pozwalają porównywać wyniki):
+
+```powershell
+.venv\Scripts\python tools\record_stream.py --camera config\cameras\springboro_741_73.json --seconds 300
+```
+
+Nowa klatka referencyjna:
+
+```powershell
+.venv\Scripts\python tools\record_stream.py --camera config\cameras\springboro_741_73.json --snapshot
+```
+
+Transmisje należą do ich właścicieli. Nagrań używamy tylko do analizy w projekcie i nie publikujemy ich.
+
+**Uwaga przy analizie na żywo:** na słabym CPU analiza nie nadąża za strumieniem 30 kl/s.
+Czasy zdarzeń są poprawne, bo pochodzą ze znaczników czasu strumienia, ale wyniki coraz bardziej
+opóźniają się względem rzeczywistości. Pomaga `--stride 5` lub większy.
+
+## Jakość analizy (audyt 18.12.2026)
+
+Pomiar na nagraniach wszystkich kamer: `tools\audit_analysis.py --camera ... --tracks ...`.
+
+| Co | Przed poprawkami | Po | Jak |
+|---|---|---|---|
+| Zliczanie pojazdów (GIS, pasy) | ~2× za dużo (liczone ID trackera) | ~+10% na Kauai wobec przekroczeń linii (Shibuya 10 min: 844 → 373) | `traffic/counting.py`: pojazd liczy się po ≥1 s obserwacji, zgubiony i podjęty pod nowym ID jest sklejany |
+| Tory < 0.5 s | 30–44% | 16–24% (Shibuya, Kauai, Fresno) | detektor `conf=0.1` + `config/bytetrack_traffic.yaml` (słabe detekcje podtrzymują tory, nowy tor od 0.35) |
+| Pojazd rozbity na kilka ID | 10–27% | 16–21% w trackerze; licznik skleja większość | jw. + sklejanie w `counting.py` |
+| Fałszywe pojazdy na nakładkach | logo Harleya jako motocykle (Kauai), logo i zegar (Fresno) | 0 | strefy typu `ignore` – detekcje w nich są odrzucane przed analizą |
+| Poziom natężenia na mapie | na ruchliwych kamerach zawsze „duże” | progi `traffic_levels` [pojazdów/min] w konfiguracji kamery | skalibrowane: Shibuya (30, 60), Kauai (20, 40), Fresno (20, 45); pozostałe – domyślne (10, 25), GUI to zaznacza |
+| Predykcja trajektorii (1.5 s) | – | błąd 3–4× mniejszy niż „pojazd stoi” | bez zmian – działa poprawnie |
+
+Znane ograniczenia:
+* **autobus ↔ ciężarówka**: w Shibuyi ciężarówki reklamowe są zwykle rozpoznawane jako autobusy (YOLO26n i 26s,
+  model COCO). Do raportów lepiej łączyć je jako „pojazdy ciężkie”; poprawa wymaga dotrenowania modelu.
+* progi kamer w USA skalibrować na nagraniach w dzień (dane z 18.12 są nocne),
+* przy `conf=0.1` analiza jest ~10% wolniejsza (7.6 zamiast 8.5 kl/s na i5-10210U).
+
+## Weryfikacja z obserwacją
+
+Specyfikacja (rozdz. 6) wymaga sprawdzenia wyników na wybranych nagraniach z rzeczywistym ruchem.
+
+1. **Ręczne liczenie** – osoba ogląda nagranie ze strefami i naciska klawisz 1–9 przy każdym pojeździe
+   na danym pasie (0 – pojazd poza pasami); wynik trafia do CSV:
+
+   ```powershell
+   .venv\Scripts\python tools\manual_count.py --camera config\cameras\lihue_kaumualii.json --video data\videos\lihue_kaumualii_20261218.mp4 --duration 300 --out data\ground_truth\lihue_5min.csv
+   ```
+
+2. **Porównanie z systemem** (ogółem i na pasach, błąd sumy i MAE na minutę) oraz test jazdy pod prąd
+   – nagranie odtworzone wstecz, gdzie każdy pojazd jedzie pod prąd:
+
+   ```powershell
+   .venv\Scripts\python tools\verify_counts.py --camera config\cameras\lihue_kaumualii.json --tracks data\out\lihue_kaumualii_20261218.v2.tracks.jsonl --truth data\ground_truth\lihue_5min.csv --wrong-way
+   ```
+
+Wyniki testu jazdy pod prąd (18.12.2026, `--wrong-way`): na zwykłych nagraniach 0 fałszywych alarmów
+we wszystkich kamerach; po odwróceniu nagrania zdarzenia w strefach z ruchem, np. Kauai: 87 i 59,
+Fresno: 22, 26 i 4. Ręczne liczenie (2–3 fragmenty po 5 min) – do wykonania przez zespół;
+wyniki wpisujemy do tabeli poniżej.
+
+| Kamera, fragment | Człowiek | System | Różnica |
+|---|---|---|---|
+| _do uzupełnienia_ | | | |
+
+## Konfiguracja stref
+
+Wielokąty w `config/cameras/<id>.json` mają współrzędne znormalizowane (x/szerokość, y/wysokość).
+
+- `lane`: pas ruchu. `direction` [dx, dy] to dozwolony kierunek w kadrze; na jego podstawie wykrywana jest jazda pod prąd.
+- `direction`: strefa z kierunkiem, która nie jest pasem.
+- `intersection_box`: pole skrzyżowania; wykrywa długi postój.
+- `ignore`: obszar wykluczony z analizy (logo, zegar, reklama, droga poza skrzyżowaniem) – wykrycia w nim są odrzucane.
+- `traffic_levels` (opcjonalnie, w kamerze): progi natężenia [pojazdów/min] dla mapy, np. `[30, 60]`.
+- `homography` (opcjonalnie): ≥4 pary punktów obraz ↔ (lat, lon). Pozwala rzutować pozycje pojazdów na mapę.
+
+## Licencja modelu
+
+Ultralytics YOLO26 jest na licencji AGPL-3.0. W projekcie akademickim nie ma z tym problemu.
+Przy komercyjnym wykorzystaniu trzeba wykupić licencję Enterprise.

@@ -1,0 +1,197 @@
+{
+  "camera_id": "springboro_741_73",
+  "name": "Springboro – SR 741 & SR 73, Ohio, USA",
+  "source": "https://www.youtube.com/watch?v=2juLrCH5w9U",
+  "notes": "Miejska kamera drogowa, widok z góry na wielopasowe skrzyżowanie z oznakowaniem pasów – najlepsza do modułu pasów. EST (UTC-5). Współrzędne skrzyżowania odczytane z OpenStreetMap. Strefy wyznaczone 18.12.2026 na podstawie torów z 5 min nagrania nocnego. Wlot południowo-wschodni (prawa strona) zasłonięty sygnalizatorem – pominięty. Strefy NE/NW: pasy obu kierunków nakładają się w obrazie (sprawdzone na torach), więc bez kierunku – bez wykrywania jazdy pod prąd. WERYFIKACJA 18.12.2026: górna krawędź BOX obniżona – auta czekające na czerwonym na wlocie NW (do 7.7 s) stały w polu skrzyżowania.",
+  "location": {
+    "lat": 39.55687,
+    "lon": -84.23294,
+    "heading_deg": null
+  },
+  "zones": [
+    {
+      "id": "BOX",
+      "type": "intersection_box",
+      "name": "Pole skrzyżowania",
+      "polygon": [
+        [
+          0.33,
+          0.29
+        ],
+        [
+          0.47,
+          0.255
+        ],
+        [
+          0.56,
+          0.2
+        ],
+        [
+          0.69,
+          0.235
+        ],
+        [
+          0.605,
+          0.85
+        ],
+        [
+          0.525,
+          0.81
+        ]
+      ],
+      "direction": null
+    },
+    {
+      "id": "W_IN_1",
+      "type": "lane",
+      "name": "Wlot zachodni – pas lewy (na wschód)",
+      "polygon": [
+        [
+          0.0,
+          0.5
+        ],
+        [
+          0.15,
+          0.43
+        ],
+        [
+          0.21,
+          0.53
+        ],
+        [
+          0.0,
+          0.63
+        ]
+      ],
+      "direction": [
+        1.0,
+        -0.45
+      ]
+    },
+    {
+      "id": "W_IN_2",
+      "type": "lane",
+      "name": "Wlot zachodni – pas prawy (na wschód)",
+      "polygon": [
+        [
+          0.0,
+          0.63
+        ],
+        [
+          0.21,
+          0.53
+        ],
+        [
+          0.2,
+          0.79
+        ],
+        [
+          0.0,
+          0.86
+        ]
+      ],
+      "direction": [
+        1.0,
+        -0.45
+      ]
+    },
+    {
+      "id": "W_OUT",
+      "type": "lane",
+      "name": "Wylot zachodni (na zachód)",
+      "polygon": [
+        [
+          0.0,
+          0.32
+        ],
+        [
+          0.24,
+          0.245
+        ],
+        [
+          0.27,
+          0.4
+        ],
+        [
+          0.15,
+          0.43
+        ],
+        [
+          0.0,
+          0.5
+        ]
+      ],
+      "direction": [
+        -1.0,
+        0.3
+      ]
+    },
+    {
+      "id": "NE",
+      "type": "lane",
+      "name": "Wlot/wylot północno-wschodni (oba kierunki – za daleko, by rozdzielić pasy)",
+      "polygon": [
+        [
+          0.56,
+          0.14
+        ],
+        [
+          0.72,
+          0.075
+        ],
+        [
+          0.85,
+          0.09
+        ],
+        [
+          0.9,
+          0.12
+        ],
+        [
+          0.72,
+          0.22
+        ],
+        [
+          0.62,
+          0.175
+        ]
+      ],
+      "direction": null
+    },
+    {
+      "id": "NW",
+      "type": "lane",
+      "name": "Wlot/wylot północno-zachodni (oba kierunki – za daleko, by rozdzielić pasy)",
+      "polygon": [
+        [
+          0.24,
+          0.04
+        ],
+        [
+          0.37,
+          0.02
+        ],
+        [
+          0.48,
+          0.0
+        ],
+        [
+          0.56,
+          0.14
+        ],
+        [
+          0.45,
+          0.17
+        ],
+        [
+          0.31,
+          0.235
+        ]
+      ],
+      "direction": null
+    }
+  ],
+  "homography": null,
+  "hidden": false,
+  "traffic_levels": null
+}

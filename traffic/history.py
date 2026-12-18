@@ -1,0 +1,73 @@
+"""Historia położeń pojazdów – pomocnik współdzielony przez moduły."""
+from __future__ import annotations
+
+import math
+from collections import deque
+from dataclasses import dataclass, field
+
+from .contracts import FrameResult
+
+# Minimalny czas obserwacji toru, od którego ufamy prędkości (patrz Track.span).
+MIN_SPAN_S = 0.5
+
+
+@dataclass
+class Track:
+    track_id: int
+    cls: str
+    points: deque = field(default_factory=lambda: deque(maxlen=120))  # (ts, x, y) – punkt kontaktu z jezdnią
+    first_ts: float = 0.0
+    last_ts: float = 0.0
+
+    @property
+    def span(self) -> float:
+        """Jak długo [s] obserwujemy pojazd (w obrębie historii). Do ~0.5 s prędkość
+        jest niewiarygodna – nowy tor ma prędkość 0, co wyglądałoby jak postój."""
+        return self.points[-1][0] - self.points[0][0] if len(self.points) > 1 else 0.0
+
+    def velocity(self, window_s: float = 1.0) -> tuple[float, float]:
+        """Średnia prędkość [px/s] z ostatnich `window_s` sekund."""
+        if len(self.points) < 2:
+            return (0.0, 0.0)
+        t1, x1, y1 = self.points[-1]
+        for t0, x0, y0 in reversed(self.points):
+            if t1 - t0 >= window_s:
+                break
+        dt = t1 - t0
+        if dt <= 0:
+            return (0.0, 0.0)
+        return ((x1 - x0) / dt, (y1 - y0) / dt)
+
+    def speed(self, window_s: float = 1.0) -> float:
+        return math.hypot(*self.velocity(window_s))
+
+    def displacement(self, window_s: float) -> tuple[float, float]:
+        if len(self.points) < 2:
+            return (0.0, 0.0)
+        t1, x1, y1 = self.points[-1]
+        for t0, x0, y0 in reversed(self.points):
+            if t1 - t0 >= window_s:
+                break
+        return (x1 - x0, y1 - y0)
+
+
+class TrackHistory:
+    def __init__(self, max_age_s: float = 3.0, maxlen: int = 120):
+        self.max_age_s = max_age_s
+        self.maxlen = maxlen
+        self.tracks: dict[int, Track] = {}
+
+    def update(self, frame: FrameResult) -> list[Track]:
+        active = []
+        for obj in frame.objects:
+            tr = self.tracks.get(obj.track_id)
+            if tr is None:
+                tr = Track(obj.track_id, obj.cls, deque(maxlen=self.maxlen), first_ts=frame.ts)
+                self.tracks[obj.track_id] = tr
+            x, y = obj.anchor
+            tr.points.append((frame.ts, x, y))
+            tr.last_ts = frame.ts
+            active.append(tr)
+        for tid in [t for t, tr in self.tracks.items() if frame.ts - tr.last_ts > self.max_age_s]:
+            del self.tracks[tid]
+        return active

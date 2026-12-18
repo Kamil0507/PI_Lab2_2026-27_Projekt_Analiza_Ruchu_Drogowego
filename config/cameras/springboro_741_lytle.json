@@ -1,0 +1,96 @@
+{
+  "camera_id": "springboro_741_lytle",
+  "name": "Springboro – SR 741 & Lytle-Five Points, Ohio, USA",
+  "source": "https://www.youtube.com/watch?v=eAdWk0Vg64A",
+  "notes": "Druga kamera miejska Springboro. EST (UTC-5). Współrzędne przybliżone. STREFY: tylko strefy do liczenia: o 5:00 czasu lokalnego przejechało 6 pojazdów w 5 min (2026-12-18) – za mało, by wyznaczyć kierunki i pole skrzyżowania; dorysować po nagraniu w dzień. WERYFIKACJA 18.12.2026: dodano strefę liczenia na jezdni przy kamerze (bez kierunku – za mało danych).",
+  "location": {
+    "lat": 39.5412,
+    "lon": -84.2332,
+    "heading_deg": null
+  },
+  "zones": [
+    {
+      "id": "DAL",
+      "type": "lane",
+      "name": "Dalsza jezdnia (oba kierunki)",
+      "polygon": [
+        [
+          0.12,
+          0.02
+        ],
+        [
+          0.3,
+          0.02
+        ],
+        [
+          0.45,
+          0.3
+        ],
+        [
+          0.2,
+          0.33
+        ]
+      ],
+      "direction": null
+    },
+    {
+      "id": "CENTRUM",
+      "type": "lane",
+      "name": "Środek skrzyżowania (tylko liczenie)",
+      "polygon": [
+        [
+          0.2,
+          0.34
+        ],
+        [
+          0.95,
+          0.25
+        ],
+        [
+          0.99,
+          0.6
+        ],
+        [
+          0.55,
+          0.75
+        ],
+        [
+          0.05,
+          0.6
+        ]
+      ],
+      "direction": null
+    },
+    {
+      "id": "BLISKO",
+      "type": "lane",
+      "name": "Jezdnia przy kamerze (tylko liczenie)",
+      "polygon": [
+        [
+          0.42,
+          0.72
+        ],
+        [
+          0.55,
+          0.755
+        ],
+        [
+          0.99,
+          0.61
+        ],
+        [
+          0.99,
+          0.99
+        ],
+        [
+          0.6,
+          0.99
+        ]
+      ],
+      "direction": null
+    }
+  ],
+  "homography": null,
+  "hidden": false,
+  "traffic_levels": null
+}

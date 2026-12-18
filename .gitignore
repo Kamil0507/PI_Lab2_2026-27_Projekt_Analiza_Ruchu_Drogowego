@@ -1,0 +1,26 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# wagi modeli i eksporty
+*.pt
+*_openvino_model/
+*.onnx
+# dane (nagrania, wyniki) – nie commitujemy
+data/videos/
+data/out/
+runs/
+node_modules/
+frontend/dist/
+kernel.errors.txt
+# historia statystyk i ręczne liczenia – dane lokalne
+data/stats/
+data/ground_truth/
+# klatki referencyjne z cudzych transmisji (widać na nich ludzi) – GUI pobiera je przyciskiem
+# „Nowa klatka ze źródła” w Edytorze stref
+config/cameras/*.jpg
+*.tmp
+.ruff_cache/
+.claude/
+# specyfikacja (dokument Word) – poza publicznym repo; usuń tę linię, jeśli ma tu być
+Specyfikacja*.docx

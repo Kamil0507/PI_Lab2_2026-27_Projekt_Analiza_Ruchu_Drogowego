@@ -1,0 +1,319 @@
+{
+  "camera_id": "shibuya_crossing",
+  "name": "Tokio – Shibuya Scramble Crossing, Japonia",
+  "source": "https://www.youtube.com/watch?v=dfVK7ld38Ys",
+  "notes": "Bardzo duży ruch, autobusy, dużo pieszych. JST (UTC+9) – dzień, gdy w Polsce noc/rano. Kanał: FNN. STREFY: ruch lewostronny; kierunki z 15 min ruchu (2026-12-18, 5 min nocą + 10 min w dzień). Ramię płd.-wsch. tylko wyjazdowe, ramię płd. tylko wjazdowe (brak ruchu w przeciwną stronę). Wylot wschodni: mało torów (tłum pieszych gubi pojazdy w środku skrzyżowania). WERYFIKACJA 18.12.2026: E_OUT/E_IN przesunięte na faktyczne tory (wylot wschodni był w połowie na chodniku); ignore na telebimie.",
+  "location": {
+    "lat": 35.6595,
+    "lon": 139.7005,
+    "heading_deg": null
+  },
+  "zones": [
+    {
+      "id": "BOX",
+      "type": "intersection_box",
+      "name": "Pole skrzyżowania (scramble)",
+      "polygon": [
+        [
+          0.25,
+          0.42
+        ],
+        [
+          0.5,
+          0.32
+        ],
+        [
+          0.68,
+          0.34
+        ],
+        [
+          0.74,
+          0.5
+        ],
+        [
+          0.68,
+          0.66
+        ],
+        [
+          0.4,
+          0.74
+        ],
+        [
+          0.27,
+          0.62
+        ]
+      ],
+      "direction": null
+    },
+    {
+      "id": "W_IN",
+      "type": "lane",
+      "name": "Wlot od zachodu (na wschód)",
+      "polygon": [
+        [
+          0.02,
+          0.55
+        ],
+        [
+          0.25,
+          0.49
+        ],
+        [
+          0.28,
+          0.595
+        ],
+        [
+          0.02,
+          0.64
+        ]
+      ],
+      "direction": [
+        0.96,
+        -0.28
+      ]
+    },
+    {
+      "id": "W_OUT",
+      "type": "lane",
+      "name": "Wylot na zachód",
+      "polygon": [
+        [
+          0.05,
+          0.685
+        ],
+        [
+          0.28,
+          0.64
+        ],
+        [
+          0.3,
+          0.71
+        ],
+        [
+          0.08,
+          0.78
+        ]
+      ],
+      "direction": [
+        -0.97,
+        0.25
+      ]
+    },
+    {
+      "id": "N_IN",
+      "type": "lane",
+      "name": "Wlot od północy",
+      "polygon": [
+        [
+          0.14,
+          0.06
+        ],
+        [
+          0.23,
+          0.03
+        ],
+        [
+          0.36,
+          0.27
+        ],
+        [
+          0.26,
+          0.31
+        ]
+      ],
+      "direction": [
+        0.8,
+        0.6
+      ]
+    },
+    {
+      "id": "N_OUT",
+      "type": "lane",
+      "name": "Wylot na północ",
+      "polygon": [
+        [
+          0.09,
+          0.08
+        ],
+        [
+          0.125,
+          0.065
+        ],
+        [
+          0.245,
+          0.315
+        ],
+        [
+          0.21,
+          0.34
+        ]
+      ],
+      "direction": [
+        -0.72,
+        -0.69
+      ]
+    },
+    {
+      "id": "E_IN",
+      "type": "lane",
+      "name": "Wlot wschodni",
+      "polygon": [
+        [
+          0.7,
+          0.358
+        ],
+        [
+          0.8,
+          0.33
+        ],
+        [
+          0.8,
+          0.395
+        ],
+        [
+          0.72,
+          0.425
+        ]
+      ],
+      "direction": [
+        -0.97,
+        0.23
+      ]
+    },
+    {
+      "id": "E_OUT",
+      "type": "lane",
+      "name": "Wylot wschodni",
+      "polygon": [
+        [
+          0.69,
+          0.3
+        ],
+        [
+          0.8,
+          0.255
+        ],
+        [
+          0.8,
+          0.325
+        ],
+        [
+          0.69,
+          0.352
+        ]
+      ],
+      "direction": [
+        0.97,
+        -0.3
+      ]
+    },
+    {
+      "id": "S_IN",
+      "type": "lane",
+      "name": "Wlot od południa (na północ)",
+      "polygon": [
+        [
+          0.18,
+          0.8
+        ],
+        [
+          0.31,
+          0.78
+        ],
+        [
+          0.31,
+          0.99
+        ],
+        [
+          0.18,
+          0.99
+        ]
+      ],
+      "direction": [
+        -0.35,
+        -0.94
+      ]
+    },
+    {
+      "id": "SE_OUT",
+      "type": "lane",
+      "name": "Wylot pod wiaduktem (płd.-wsch., jednokierunkowy)",
+      "polygon": [
+        [
+          0.55,
+          0.62
+        ],
+        [
+          0.7,
+          0.58
+        ],
+        [
+          0.88,
+          0.96
+        ],
+        [
+          0.66,
+          0.99
+        ]
+      ],
+      "direction": [
+        0.77,
+        0.63
+      ]
+    },
+    {
+      "id": "X_DOL",
+      "type": "ignore",
+      "name": "Droga pod wiaduktem – poza skrzyżowaniem",
+      "polygon": [
+        [
+          0.32,
+          0.82
+        ],
+        [
+          0.6,
+          0.8
+        ],
+        [
+          0.62,
+          1.0
+        ],
+        [
+          0.32,
+          1.0
+        ]
+      ],
+      "direction": null
+    },
+    {
+      "id": "X_EKRAN",
+      "type": "ignore",
+      "name": "Telebim (reklama)",
+      "polygon": [
+        [
+          0.42,
+          0.03
+        ],
+        [
+          0.535,
+          0.03
+        ],
+        [
+          0.535,
+          0.16
+        ],
+        [
+          0.42,
+          0.16
+        ]
+      ],
+      "direction": null
+    }
+  ],
+  "homography": null,
+  "hidden": false,
+  "traffic_levels": [
+    30,
+    60
+  ]
+}

@@ -1,0 +1,141 @@
+{
+  "camera_id": "lihue_kaumualii",
+  "name": "Puhi/Lihue – Kaumualii Hwy, Kauai, Hawaje, USA",
+  "source": "https://www.youtube.com/watch?v=nP7c0EbVKpY",
+  "notes": "Skrzyżowanie drogi głównej z pasami do skrętu. Reklama w dolnej części kadru – wykluczyć strefami. HST (UTC-10). Współrzędne przybliżone. STREFY: dwie jezdnie Kaumualii Hwy, kierunki z 5 min ruchu (2026-12-18). Pierwszy plan to chodnik/parking, dół kadru zasłania reklama – bez stref; skrzyżowanie poza kadrem, więc bez pola skrzyżowania. WERYFIKACJA 18.12.2026: dodano ignore na widżet pogody (lewy górny róg).",
+  "location": {
+    "lat": 21.969,
+    "lon": -159.396,
+    "heading_deg": null
+  },
+  "zones": [
+    {
+      "id": "JEZDNIA_L",
+      "type": "lane",
+      "name": "Jezdnia górna – ruch w lewo kadru",
+      "polygon": [
+        [
+          0.04,
+          0.22
+        ],
+        [
+          0.8,
+          0.16
+        ],
+        [
+          0.8,
+          0.2
+        ],
+        [
+          0.6,
+          0.21
+        ],
+        [
+          0.3,
+          0.235
+        ],
+        [
+          0.04,
+          0.31
+        ]
+      ],
+      "direction": [
+        -1.0,
+        0.08
+      ]
+    },
+    {
+      "id": "JEZDNIA_P",
+      "type": "lane",
+      "name": "Jezdnia dolna – ruch w prawo kadru",
+      "polygon": [
+        [
+          0.04,
+          0.33
+        ],
+        [
+          0.3,
+          0.25
+        ],
+        [
+          0.6,
+          0.225
+        ],
+        [
+          0.82,
+          0.215
+        ],
+        [
+          0.82,
+          0.3
+        ],
+        [
+          0.3,
+          0.4
+        ],
+        [
+          0.04,
+          0.48
+        ]
+      ],
+      "direction": [
+        0.99,
+        -0.11
+      ]
+    },
+    {
+      "id": "X_OVERLAY",
+      "type": "ignore",
+      "name": "Reklama i pasek z tekstem (nakładka)",
+      "polygon": [
+        [
+          0.0,
+          0.73
+        ],
+        [
+          1.0,
+          0.73
+        ],
+        [
+          1.0,
+          1.0
+        ],
+        [
+          0.0,
+          1.0
+        ]
+      ],
+      "direction": null
+    },
+    {
+      "id": "X_POGODA",
+      "type": "ignore",
+      "name": "Widżet pogody",
+      "polygon": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.125,
+          0.0
+        ],
+        [
+          0.125,
+          0.165
+        ],
+        [
+          0.0,
+          0.165
+        ]
+      ],
+      "direction": null
+    }
+  ],
+  "homography": null,
+  "hidden": false,
+  "traffic_levels": [
+    20,
+    40
+  ]
+}

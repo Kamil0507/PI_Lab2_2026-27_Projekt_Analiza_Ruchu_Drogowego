@@ -1,0 +1,91 @@
+{
+  "camera_id": "example",
+  "name": "Przykładowa kamera (do podmiany na wybraną)",
+  "source": "data/videos/example.mp4",
+  "location": {
+    "lat": 53.0138,
+    "lon": 18.5984,
+    "heading_deg": 0
+  },
+  "zones": [
+    {
+      "id": "L1",
+      "type": "lane",
+      "name": "Pas lewy (do kamery)",
+      "polygon": [
+        [
+          0.3,
+          0.45
+        ],
+        [
+          0.45,
+          0.45
+        ],
+        [
+          0.45,
+          1.0
+        ],
+        [
+          0.1,
+          1.0
+        ]
+      ],
+      "direction": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "L2",
+      "type": "lane",
+      "name": "Pas prawy (od kamery)",
+      "polygon": [
+        [
+          0.45,
+          0.45
+        ],
+        [
+          0.6,
+          0.45
+        ],
+        [
+          0.9,
+          1.0
+        ],
+        [
+          0.45,
+          1.0
+        ]
+      ],
+      "direction": [
+        0,
+        -1
+      ]
+    },
+    {
+      "id": "BOX1",
+      "type": "intersection_box",
+      "name": "Pole skrzyżowania",
+      "polygon": [
+        [
+          0.3,
+          0.3
+        ],
+        [
+          0.7,
+          0.3
+        ],
+        [
+          0.7,
+          0.45
+        ],
+        [
+          0.3,
+          0.45
+        ]
+      ]
+    }
+  ],
+  "hidden": true,
+  "notes": " Szablon do kopiowania – ukryty w GUI (\"hidden\": true)."
+}
