@@ -82,8 +82,8 @@ export default function GisView({ cameras, camera, live, onSelect }) {
         <CardHeader title="Mapa kamer" />
         <CardContent>
           <div className="map">
-            <MapContainer center={start} zoom={camera.location ? 16 : 2} style={{ height: '100%' }} worldCopyJump>
-              <TileLayer
+            <MapContainer center={start} zoom={camera.location ? 16 : 2} maxZoom={19} style={{ height: '100%' }} worldCopyJump>
+              <TileLayer maxZoom={19}
                 attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
                 url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
               />
