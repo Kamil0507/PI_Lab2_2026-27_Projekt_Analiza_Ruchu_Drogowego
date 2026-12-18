@@ -12,11 +12,25 @@ export function useSession(sid) {
     let ws
     let closed = false
     let retry
+    // tempo analizy (klatki/s) liczone z przyrostu frames_processed, wygładzone średnią wykładniczą
+    let prev = null
+    let fps = null
 
     const connect = () => {
       if (closed) return
       ws = new WebSocket(api.wsUrl(sid))
-      ws.onmessage = (e) => setState({ sid, data: JSON.parse(e.data) })
+      ws.onmessage = (e) => {
+        const data = JSON.parse(e.data)
+        const now = performance.now()
+        const frames = data.session?.frames_processed
+        if (prev && frames != null && now > prev.t) {
+          const inst = (Math.max(0, frames - prev.frames) * 1000) / (now - prev.t)
+          fps = fps == null ? inst : 0.7 * fps + 0.3 * inst
+        }
+        if (frames != null) prev = { t: now, frames }
+        data.fps = fps
+        setState({ sid, data })
+      }
       ws.onclose = () => {
         if (closed) return
         // sesja mogła się skończyć – dociągamy końcowy status; jeśli nadal trwa, łączymy ponownie

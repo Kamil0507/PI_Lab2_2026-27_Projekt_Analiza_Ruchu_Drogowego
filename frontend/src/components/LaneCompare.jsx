@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Bar } from 'react-chartjs-2'
 import { Box, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material'
 import { COLORS } from '../theme'
@@ -30,11 +30,7 @@ function aggregateLanes(series, laneIds, minutes) {
   })
 }
 
-export default function LaneCompare({ lanes, laneIds }) {
-  const [win, setWin] = useState(15)
-  const rows = aggregateLanes(lanes?.series, laneIds, win)
-  if (!rows.some((r) => r.vehicles || r.fluidity != null)) return null
-
+function chartConfig(rows) {
   const data = {
     labels: rows.map((r) => r.id),
     datasets: [
@@ -69,11 +65,23 @@ export default function LaneCompare({ lanes, laneIds }) {
       },
     },
   }
+  return { data, options }
+}
+
+export default function LaneCompare({ lanes, laneIds }) {
+  const [win, setWin] = useState(15)
+  // stan sesji przychodzi co 0,5 s, a przedziały minutowe zmieniają się rzadziej – wykres
+  // dostaje nowe obiekty tylko przy faktycznej zmianie danych
+  const rowsKey = JSON.stringify(aggregateLanes(lanes?.series, laneIds, win))
+  const rows = useMemo(() => JSON.parse(rowsKey), [rowsKey])
+  const { data, options } = useMemo(() => chartConfig(rows), [rows])
+  if (!rows.some((r) => r.vehicles || r.fluidity != null)) return null
   return (
     <Box sx={{ mt: 2 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap', mb: 1 }}>
         <Typography variant="overline" color="text.secondary">Porównanie pasów</Typography>
-        <ToggleButtonGroup size="small" exclusive value={win} onChange={(_, v) => v != null && setWin(v)}>
+        <ToggleButtonGroup size="small" exclusive value={win} onChange={(_, v) => v != null && setWin(v)}
+                           aria-label="Okno czasu porównania pasów">
           {WINDOWS.map((w) => <ToggleButton key={w.v} value={w.v}>{w.label}</ToggleButton>)}
         </ToggleButtonGroup>
       </Box>

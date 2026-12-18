@@ -53,12 +53,13 @@ export default function AnalysisView({ camera, live }) {
           </Typography>
         </CardContent>
       </Card>
-      <NewEventToast active={anomalies.active} />
+      {/* klucz = sesja: po przełączeniu kamery/sesji zdarzenia sprzed podpięcia nie wywołują powiadomień */}
+      <NewEventToast key={session?.id || 'none'} active={anomalies.active} />
 
       <Card className="lanes-area">
         <CardHeader title="Pasy ruchu" />
         <CardContent>
-          <Lanes lanes={lanes} zones={camera.zones} />
+          <Lanes lanes={lanes} zones={camera.zones} calibrated={!!camera.homography || !!modules.lanes?.calibrated} />
           {modules.lanes?.series && (
             <Suspense fallback={null}>
               <LaneCompare lanes={modules.lanes} laneIds={camera.zones.filter((z) => z.type === 'lane').map((z) => z.id)} />
@@ -72,7 +73,7 @@ export default function AnalysisView({ camera, live }) {
 
 function Stat({ icon, label, value, color, alert }) {
   return (
-    <Card sx={{ display: 'flex', alignItems: 'center', gap: 1.5, px: 2, py: 1.5,
+    <Card sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1, sm: 1.5 }, px: { xs: 1.25, sm: 2 }, py: 1.5,
                 ...(alert && { borderColor: 'error.main', boxShadow: `0 0 0 1px ${COLORS.red} inset` }) }}>
       <Box sx={{ width: 42, height: 42, borderRadius: '50%', display: 'grid', placeItems: 'center', flex: 'none',
                  color, bgcolor: alpha(color, 0.14) }}>
@@ -83,7 +84,8 @@ function Stat({ icon, label, value, color, alert }) {
                           color: alert ? 'error.main' : 'text.primary' }}>
           {value}
         </Typography>
-        <Typography variant="body2" color="text.secondary" noWrap>{label}</Typography>
+        {/* bez obcinania – na wąskim ekranie etykieta przechodzi do drugiej linii */}
+        <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.3 }}>{label}</Typography>
       </Box>
     </Card>
   )
@@ -94,6 +96,13 @@ function Stat({ icon, label, value, color, alert }) {
 function MjpegFrame({ session }) {
   // 'loading' → pierwsza klatka jeszcze nie przyszła, 'ok' → obraz leci, 'error' → strumień zerwany
   const [state, setState] = useState('loading')
+  // zerwany strumień (np. chwilowy brak sieci) – automatycznie ponawiamy, maks. 5 razy co 3 s
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    if (state !== 'error' || attempt >= 5) return undefined
+    const t = setTimeout(() => { setAttempt((a) => a + 1); setState('loading') }, 3000)
+    return () => clearTimeout(t)
+  }, [state, attempt])
   return (
     <div className="frame">
       {state === 'loading' && (
@@ -104,8 +113,12 @@ function MjpegFrame({ session }) {
           </Box>
         </div>
       )}
-      {state === 'error' && <div className="placeholder">Utracono podgląd – odśwież stronę lub uruchom analizę ponownie.</div>}
-      <img src={api.streamUrl(session.id)} alt="Podgląd analizy"
+      {state === 'error' && (
+        <div className="placeholder" role="status">
+          {attempt < 5 ? 'Utracono podgląd – ponawiam połączenie…' : 'Utracono podgląd – odśwież stronę lub uruchom analizę ponownie.'}
+        </div>
+      )}
+      <img key={attempt} src={`${api.streamUrl(session.id)}${attempt ? `?r=${attempt}` : ''}`} alt="Podgląd analizy"
            style={state === 'ok' ? undefined : { display: 'none' }}
            onLoad={() => setState('ok')} onError={() => setState('error')} />
       <span className="badge live"><span className="rec" />na żywo · YOLO26 + ByteTrack</span>
@@ -227,7 +240,7 @@ function Empty({ children }) {
   return <Typography color="text.secondary" align="center" sx={{ py: 1.5 }}>{children}</Typography>
 }
 
-function Lanes({ lanes, zones }) {
+function Lanes({ lanes, zones, calibrated }) {
   const laneZones = zones.filter((z) => z.type === 'lane')
   if (!laneZones.length) return <Empty>Ta kamera nie ma zdefiniowanych pasów – dodaj je w Edytorze stref.</Empty>
   const byId = Object.fromEntries(lanes.map((l) => [l.lane_id, l]))
@@ -235,8 +248,9 @@ function Lanes({ lanes, zones }) {
     <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 1.25 }}>
       {laneZones.map((z) => {
         const l = byId[z.id]
-        const fl = l?.fluidity ?? 1
-        const color = fl > 0.66 ? 'success' : fl > 0.33 ? 'warning' : 'error'
+        // brak danych pasa (np. przed startem analizy) – szary pasek zamiast mylących "100% płynności"
+        const fl = l?.fluidity
+        const color = fl == null ? 'inherit' : fl > 0.66 ? 'success' : fl > 0.33 ? 'warning' : 'error'
         return (
           <Box key={z.id} sx={{ bgcolor: COLORS.paper2, borderRadius: 2, px: 1.5, py: 1.25, border: 1, borderColor: 'divider' }}>
             <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1 }}>
@@ -250,16 +264,23 @@ function Lanes({ lanes, zones }) {
             </Typography>
             <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 0.75, textAlign: 'center' }}>
               <Kv value={l ? l.vehicles : '–'} label="na pasie" />
-              {/* z kalibracją kamery: kolejka w metrach i prędkość w km/h */}
-              {l?.queue_m != null
-                ? <Tooltip title={`${l.queue} poj. w kolejce`}><div><Kv value={`${l.queue_m} m`} label="kolejka" /></div></Tooltip>
+              {/* z kalibracją kamery: kolejka w metrach i prędkość w km/h (także zanim pojawią się dane) */}
+              {calibrated
+                ? <Tooltip title={l ? `${l.queue} poj. w kolejce` : ''}>
+                    <div><Kv value={l?.queue_m != null ? `${l.queue_m} m` : '–'} label="kolejka" /></div>
+                  </Tooltip>
                 : <Kv value={l ? l.queue : '–'} label="w kolejce" />}
-              {l?.queue_m != null
-                ? <Kv value={l.avg_speed_kmh ?? '–'} label="km/h" />
-                : <Kv value={l?.avg_speed_px_s ?? '–'} label="px/s" />}
+              {calibrated
+                ? <Tooltip title="Średnia prędkość pojazdów na pasie (z kalibracji kamery)">
+                    <div><Kv value={l?.avg_speed_kmh ?? '–'} label="km/h" /></div>
+                  </Tooltip>
+                : <Tooltip title="Prędkość w pikselach obrazu na sekundę – skalibruj kamerę, aby widzieć km/h">
+                    <div><Kv value={l?.avg_speed_px_s ?? '–'} label="px/s" /></div>
+                  </Tooltip>}
             </Box>
-            <Tooltip title={`Płynność ${Math.round(fl * 100)}%`}>
-              <LinearProgress variant="determinate" color={color} value={Math.max(4, Math.round(fl * 100))} sx={{ mt: 1.25 }} />
+            <Tooltip title={fl == null ? 'Płynność: brak danych' : `Płynność ${Math.round(fl * 100)}%`}>
+              <LinearProgress variant="determinate" color={color} value={fl == null ? 0 : Math.max(4, Math.round(fl * 100))}
+                              aria-label={`Płynność pasa ${z.id}`} sx={{ mt: 1.25, ...(fl == null && { color: 'text.disabled' }) }} />
             </Tooltip>
           </Box>
         )

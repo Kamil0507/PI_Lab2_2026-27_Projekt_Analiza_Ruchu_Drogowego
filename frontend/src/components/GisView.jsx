@@ -1,19 +1,21 @@
 import 'leaflet/dist/leaflet.css'
-import { useEffect } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { CircleMarker, MapContainer, Popup, TileLayer, Tooltip, useMap } from 'react-leaflet'
 import { Bar } from 'react-chartjs-2'
 import {
-  Alert, Box, Card, CardContent, CardHeader, Chip, List, ListItem, ListItemText, Typography,
+  Alert, Box, Card, CardContent, CardHeader, Chip, IconButton, List, ListItem, ListItemText, Tooltip as MuiTooltip, Typography,
 } from '@mui/material'
 import BarChartIcon from '@mui/icons-material/BarChart'
+import DownloadIcon from '@mui/icons-material/Download'
+import ZoomInMapIcon from '@mui/icons-material/ZoomInMap'
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import { COLORS, MONO } from '../theme'
 import { CLASS } from '../lib/charts'
+import { downloadCsv, fileStamp, odRows } from '../lib/csv'
 import HistoryPanel from './HistoryPanel'
 import OdMatrix from './OdMatrix'
 // minuty od startu analizy: 120 → "2", 90 → "1,5"
 const fmtMin = (s) => (Math.round((s / 60) * 10) / 10).toLocaleString('pl-PL')
-
 
 const LEVEL = {
   low: { label: 'małe natężenie', color: COLORS.green },
@@ -22,6 +24,7 @@ const LEVEL = {
 }
 const SELECTED = COLORS.accent
 const OTHER = '#64748b'
+const VEHICLE = COLORS.cyan
 
 const CHART_OPTIONS = {
   maintainAspectRatio: false,
@@ -41,11 +44,12 @@ const CHART_OPTIONS = {
   },
 }
 
-function FlyTo({ camera }) {
+// przelot tylko przy zmianie położenia (nie przy każdym odświeżeniu listy kamer, które tworzy nowe obiekty)
+function FlyTo({ lat, lon }) {
   const map = useMap()
   useEffect(() => {
-    if (camera?.location) map.flyTo([camera.location.lat, camera.location.lon], 16, { duration: 0.8 })
-  }, [camera, map])
+    if (lat != null && lon != null) map.flyTo([lat, lon], Math.max(map.getZoom(), 16), { duration: 0.8 })
+  }, [lat, lon, map])
   return null
 }
 
@@ -63,31 +67,55 @@ export default function GisView({ cameras, camera, live, onSelect }) {
   const located = cameras.filter((c) => c.location)
   const start = camera.location ? [camera.location.lat, camera.location.lon] : [30, 0]
 
-  const series = gis?.series || []
-  const classes = Object.keys(CLASS).filter((c) => series.some((b) => b.by_class[c]))
-  const chartData = {
-    labels: series.map((b) => `${fmtMin(b.t_start)}–${fmtMin(b.t_end)}`),
-    datasets: classes.map((c) => ({
-      label: CLASS[c].label,
-      data: series.map((b) => b.by_class[c] || 0),
-      backgroundColor: CLASS[c].color,
-      borderRadius: 3,
-    })),
-  }
+  const series = gis?.series
+  // stan sesji przychodzi co 0,5 s, a przedziały zmieniają się rzadko – wykres aktualizujemy tylko przy zmianie danych
+  const seriesKey = JSON.stringify(series || [])
+  const chartData = useMemo(() => {
+    const ser = JSON.parse(seriesKey)
+    const classes = Object.keys(CLASS).filter((c) => ser.some((b) => b.by_class[c]))
+    return {
+      labels: ser.map((b) => `${fmtMin(b.t_start)}–${fmtMin(b.t_end)}`),
+      datasets: classes.map((c) => ({
+        label: CLASS[c].label,
+        data: ser.map((b) => b.by_class[c] || 0),
+        backgroundColor: CLASS[c].color,
+        borderRadius: 3,
+      })),
+    }
+  }, [seriesKey])
   const totals = gis?.total_by_class || {}
+  const positions = gis?.positions || []
+  const [map, setMap] = useState(null)
+  // pozycje pojazdów są czytelne dopiero z bliska – szybkie przybliżenie do skrzyżowania kamery
+  const zoomToCamera = () => {
+    if (map && camera.location) map.flyTo([camera.location.lat, camera.location.lon], 19, { duration: 0.8 })
+  }
+  const od = live?.modules?.od
+  const odHere = od && activeCam === camera.camera_id
+  const odCounts = odHere
+    ? Object.fromEntries(Object.entries(od.matrix).flatMap(([o, r]) => Object.entries(r).map(([d, n]) => [`${o}>${d}`, n])))
+    : null
+  const exportOd = () => downloadCsv(`relacje_${camera.camera_id}_${fileStamp()}.csv`, [
+    { title: `Relacje wlot → wylot – ${camera.name}, bieżąca sesja`, rows: odRows(odCounts, od.origins, od.destinations) },
+  ])
 
   return (
     <Box className="grid-gis">
       <Card>
-        <CardHeader title="Mapa kamer" />
+        <CardHeader title="Mapa kamer"
+          action={camera.location && (
+            <MuiTooltip title="Przybliż do skrzyżowania wybranej kamery (pozycje pojazdów)">
+              <IconButton onClick={zoomToCamera} aria-label="Przybliż do kamery"><ZoomInMapIcon /></IconButton>
+            </MuiTooltip>
+          )} />
         <CardContent>
           <div className="map">
-            <MapContainer center={start} zoom={camera.location ? 16 : 2} maxZoom={19} style={{ height: '100%' }} worldCopyJump>
+            <MapContainer center={start} zoom={camera.location ? 16 : 2} maxZoom={19} style={{ height: '100%' }} worldCopyJump ref={setMap}>
               <TileLayer maxZoom={19}
                 attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
                 url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
               />
-              <FlyTo camera={camera} />
+              <FlyTo lat={camera.location?.lat} lon={camera.location?.lon} />
               {located.map((c) => {
                 const isActive = c.camera_id === activeCam && gis
                 const color = isActive ? LEVEL[gis.current_level].color : c.camera_id === camera.camera_id ? SELECTED : OTHER
@@ -105,8 +133,10 @@ export default function GisView({ cameras, camera, live, onSelect }) {
                   </CircleMarker>
                 )
               })}
-              {(gis?.positions || []).map((p) => (
-                <CircleMarker key={p.track_id} center={[p.lat, p.lon]} radius={4} pathOptions={{ color: COLORS.cyan, fillOpacity: 1 }} />
+              {positions.map((p) => (
+                <CircleMarker key={p.track_id} center={[p.lat, p.lon]} radius={4} pathOptions={{ color: VEHICLE, fillOpacity: 1 }}>
+                  <Tooltip>pojazd #{p.track_id}{p.cls ? ` · ${CLASS[p.cls]?.label || p.cls}` : ''}</Tooltip>
+                </CircleMarker>
               ))}
             </MapContainer>
           </div>
@@ -114,6 +144,7 @@ export default function GisView({ cameras, camera, live, onSelect }) {
             {Object.values(LEVEL).map((l) => <LegendDot key={l.label} color={l.color} label={l.label} />)}
             <LegendDot color={SELECTED} label="wybrana kamera" />
             <LegendDot color={OTHER} label="pozostałe" />
+            {positions.length > 0 && <LegendDot color={VEHICLE} label={`pojazdy (${positions.length})`} />}
           </Box>
           {!camera.location && (
             <Alert severity="info" variant="outlined" sx={{ mt: 1.5 }}>Ta kamera nie ma lokalizacji – ustaw ją w Edytorze stref.</Alert>
@@ -127,7 +158,7 @@ export default function GisView({ cameras, camera, live, onSelect }) {
           action={gis && <Chip size="small" icon={<BarChartIcon />} label={`przedziały ${gis.bin_s} s`} />}
         />
         <CardContent>
-          {series.length ? (
+          {series?.length ? (
             <>
               <div className="chart-box">
                 <Bar data={chartData} options={CHART_OPTIONS} />
@@ -164,15 +195,18 @@ export default function GisView({ cameras, camera, live, onSelect }) {
         </CardContent>
       </Card>
 
-      {live?.modules?.od && activeCam === camera.camera_id && (
+      {odHere && (
         <Card>
           <CardHeader title="Bieżąca sesja – relacje wlot → wylot"
-            subheader="Ile pojazdów pojechało z którego wlotu na który wylot (pełne przejazdy)" />
+            subheader="Ile pojazdów pojechało z którego wlotu na który wylot (pełne przejazdy)"
+            action={
+              <MuiTooltip title="Pobierz macierz jako CSV">
+                <IconButton onClick={exportOd} aria-label="Pobierz macierz relacji jako CSV"><DownloadIcon /></IconButton>
+              </MuiTooltip>
+            } />
           <CardContent>
-            <OdMatrix od={Object.fromEntries(Object.entries(live.modules.od.matrix).flatMap(([o, r]) =>
-                        Object.entries(r).map(([d, n]) => [`${o}>${d}`, n])))}
-                      origins={live.modules.od.origins} destinations={live.modules.od.destinations}
-                      stitched={live.modules.od.stitched} onlyIn={live.modules.od.only_in} onlyOut={live.modules.od.only_out} />
+            <OdMatrix od={odCounts} origins={od.origins} destinations={od.destinations}
+                      stitched={od.stitched} onlyIn={od.only_in} onlyOut={od.only_out} />
           </CardContent>
         </Card>
       )}

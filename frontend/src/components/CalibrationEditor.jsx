@@ -24,7 +24,7 @@ function MapClicks({ onClick }) {
   return null
 }
 
-export default function CalibrationEditor({ camera, onSaved, onError }) {
+export default function CalibrationEditor({ camera, onSaved, onError, onDirty }) {
   const [pairs, setPairs] = useState(() => initialPairs(camera))
   const [dirty, setDirty] = useState(false)
   const [check, setCheck] = useState(null)
@@ -47,6 +47,18 @@ export default function CalibrationEditor({ camera, onSaved, onError }) {
     return () => { off = true; clearTimeout(t) }
   }, [key, camera.camera_id]) // eslint-disable-line react-hooks/exhaustive-deps
   const shownCheck = complete.length >= 4 ? check : null
+
+  // niezapisane pary: potwierdzenie przy zmianie zakładki/kamery (App) i przy zamykaniu karty przeglądarki
+  useEffect(() => {
+    onDirty?.(dirty)
+    return () => onDirty?.(false)
+  }, [dirty, onDirty])
+  useEffect(() => {
+    if (!dirty) return undefined
+    const h = (e) => { e.preventDefault() }
+    window.addEventListener('beforeunload', h)
+    return () => window.removeEventListener('beforeunload', h)
+  }, [dirty])
 
   const update = (next) => { setPairs(next); setDirty(true) }
   // klik w kadrze uzupełnia pierwszą parę bez punktu obrazu albo zaczyna nową; tak samo mapa
@@ -149,7 +161,12 @@ export default function CalibrationEditor({ camera, onSaved, onError }) {
               Zapisz kalibrację
             </Button>
             {camera.homography && (
-              <Button color="error" onClick={() => { setPairs([]); save(null) }}>Usuń kalibrację</Button>
+              <Button color="error" onClick={() => {
+                // nieodwracalne: kamera wraca do px/s i znika z mapy pozycji pojazdów
+                if (!window.confirm('Usunąć kalibrację tej kamery? Prędkości wrócą do px/s, a pojazdy znikną z mapy.')) return
+                setPairs([])
+                save(null)
+              }}>Usuń kalibrację</Button>
             )}
           </Box>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>

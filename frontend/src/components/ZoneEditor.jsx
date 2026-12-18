@@ -32,7 +32,7 @@ const isFormTarget = (t) =>
   ['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(t.tagName) || t.isContentEditable ||
   !!t.closest?.('[role="combobox"],[role="listbox"],[role="option"],[role="menu"],[role="menuitem"],[role="button"]')
 
-export default function ZoneEditor({ camera, onSaved, onError }) {
+export default function ZoneEditor({ camera, onSaved, onError, onDirty }) {
   const [cfg, setCfg] = useState(() => structuredClone(camera))
   const [dirty, setDirty] = useState(false)
   const [selected, setSelected] = useState(null)
@@ -90,6 +90,12 @@ export default function ZoneEditor({ camera, onSaved, onError }) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   })
+
+  // App pyta o potwierdzenie przy zmianie zakładki/kamery, gdy są niezapisane zmiany
+  useEffect(() => {
+    onDirty?.(dirty)
+    return () => onDirty?.(false)
+  }, [dirty, onDirty])
 
   // ostrzeżenie przy zamykaniu karty z niezapisanymi zmianami
   useEffect(() => {

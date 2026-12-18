@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { Bar } from 'react-chartjs-2'
 import {
-  Alert, Box, Card, CardContent, CardHeader, Checkbox, FormControlLabel, IconButton, MenuItem, Stack, Table, TableBody,
-  TableCell, TableContainer, TableHead, TableRow, TextField, Tooltip, Typography,
+  Alert, Box, Card, CardContent, CardHeader, Checkbox, FormControlLabel, IconButton, LinearProgress, MenuItem, Stack, Table,
+  TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Tooltip, Typography,
 } from '@mui/material'
+import DownloadIcon from '@mui/icons-material/Download'
 import RefreshIcon from '@mui/icons-material/Refresh'
 import { api } from '../api'
 import { COLORS, MONO } from '../theme'
 import { axis, CLASS, fluidityColor, LEGEND, TOOLTIP } from '../lib/charts'
+import { downloadCsv, fileStamp, odRows } from '../lib/csv'
 import { odLanes } from '../lib/od'
 import OdMatrix from './OdMatrix'
 
@@ -41,7 +43,8 @@ const fmtStamp = (t, bin) => {
   return bin >= 3600 ? `${day} ${hm}` : hm
 }
 
-export default function HistoryPanel({ camera, liveHere }) {
+// memo: panel nie zależy od stanu sesji przesyłanego co 0,5 s – bez tego wykres przerysowywałby się przy każdej aktualizacji
+export default memo(function HistoryPanel({ camera, liveHere }) {
   const [range, setRange] = useState(24)
   const [bin, setBin] = useState(900)
   const [custom, setCustom] = useState(() => {
@@ -51,6 +54,8 @@ export default function HistoryPanel({ camera, liveHere }) {
   const [withRecordings, setWithRecordings] = useState(false)
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
+  const [loading, setLoading] = useState(false)
+  const reqId = useRef(0)
   // błędny zakres wyliczany w renderze – bez zapytania do serwera
   const rangeError = range === 'custom' && !(new Date(custom.from) < new Date(custom.to))
     ? 'Początek zakresu musi być przed końcem' : null
@@ -64,13 +69,17 @@ export default function HistoryPanel({ camera, liveHere }) {
     } else {
       params.hours = range
     }
+    // przy szybkiej zmianie zakresu starsza odpowiedź nie może nadpisać nowszej
+    const id = ++reqId.current
+    setLoading(true)
     api.history(camera.camera_id, params)
-      .then((d) => { setData(d); setError(null) })
-      .catch((e) => setError(e.message))
+      .then((d) => { if (id === reqId.current) { setData(d); setError(null) } })
+      .catch((e) => { if (id === reqId.current) setError(`Nie udało się pobrać historii: ${e.message}`) })
+      .finally(() => { if (id === reqId.current) setLoading(false) })
   }, [camera.camera_id, range, bin, custom, withRecordings])
 
   useEffect(() => {
-    load()
+    load() // oxlint-disable-line react/set-state-in-effect -- pobranie danych z serwera
     if (!liveHere || range === 'custom') return undefined
     const t = setInterval(load, 30000) // trwa analiza tej kamery – dociągamy nowe przedziały
     return () => clearInterval(t)
@@ -95,13 +104,53 @@ export default function HistoryPanel({ camera, liveHere }) {
   }
   const sum = data?.summary
 
+  const exportCsv = () => {
+    const { origins, destinations } = odLanes(camera)
+    // RRRR-MM-DD GG:MM – Excel rozpoznaje to jako datę
+    const stamp = (t) => toLocalInput(new Date(t * 1000)).replace('T', ' ')
+    downloadCsv(`historia_${camera.camera_id}_${fileStamp()}.csv`, [
+      { title: `Historia natężenia – ${camera.name} (${stamp(data.from)} – ${stamp(data.to)}, przedział ${data.bin_s} s)`, rows: [
+        ['początek przedziału', 'pojazdy', ...classes.map((c) => CLASS[c].label), 'czas obserwacji [s]'],
+        ...series.map((b) => [stamp(b.t), b.vehicles, ...classes.map((c) => b.by_class[c] || 0), b.observed_s]),
+      ] },
+      { title: 'Podsumowanie', rows: [
+        ['miara', 'wartość'],
+        ['pojazdy w zakresie', sum.vehicles],
+        ['średnio na godzinę obserwacji', sum.per_hour],
+        ['szczyt (pojazdy)', sum.peak?.vehicles],
+        ['szczyt (przedział)', sum.peak ? stamp(sum.peak.t) : null],
+        ['czas obserwacji [min]', sum.observed_min],
+        ['sesje analizy', sum.sessions],
+      ] },
+      { title: 'Pasy ruchu', rows: [
+        ['pas', 'pojazdy', 'średnia kolejka [poj.]', 'płynność [%]'],
+        ...data.lanes.map((l) => [l.lane_id, l.vehicles, l.queue, l.fluidity == null ? null : Math.round(l.fluidity * 100)]),
+      ] },
+      { title: 'Relacje wlot → wylot', rows: data.od && Object.keys(data.od).length ? odRows(data.od, origins, destinations) : [] },
+    ])
+  }
+
   return (
     <Card sx={{ gridColumn: '1 / -1' }}>
       <CardHeader
         title="Historia natężenia"
         subheader="Zgromadzone wyniki wszystkich sesji tej kamery – zostają po restarcie serwera"
-        action={<Tooltip title="Odśwież"><IconButton onClick={load}><RefreshIcon /></IconButton></Tooltip>}
+        action={
+          <>
+            <Tooltip title="Pobierz CSV (przedziały, podsumowanie, pasy, relacje)">
+              <span>
+                <IconButton onClick={exportCsv} disabled={!series.length} aria-label="Pobierz historię jako CSV">
+                  <DownloadIcon />
+                </IconButton>
+              </span>
+            </Tooltip>
+            <Tooltip title="Odśwież">
+              <IconButton onClick={load} aria-label="Odśwież historię"><RefreshIcon /></IconButton>
+            </Tooltip>
+          </>
+        }
       />
+      <Box sx={{ height: 4 }}>{loading && <LinearProgress aria-label="Ładowanie historii" />}</Box>
       <CardContent>
         <Stack direction="row" spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap', mb: 2, alignItems: 'center' }}>
           <TextField select size="small" label="Zakres" value={range} sx={{ minWidth: 180 }}
@@ -139,7 +188,8 @@ export default function HistoryPanel({ camera, liveHere }) {
 
         {!series.length ? (
           <Typography color="text.secondary" align="center" sx={{ py: 4 }}>
-            Brak zapisanych wyników w tym zakresie. Statystyki zapisują się automatycznie podczas analizy (co 30 s).
+            {!data && !error ? 'Ładowanie historii…'
+              : 'Brak zapisanych wyników w tym zakresie. Statystyki zapisują się automatycznie podczas analizy (co 30 s).'}
           </Typography>
         ) : (
           <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 2fr) minmax(0, 1fr)' } }}>
@@ -213,7 +263,7 @@ export default function HistoryPanel({ camera, liveHere }) {
       </CardContent>
     </Card>
   )
-}
+})
 
 function Row({ k, v, strong }) {
   return (

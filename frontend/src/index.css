@@ -102,3 +102,8 @@
 .editor-frame { cursor: crosshair; user-select: none; }
 .editor-frame.mode-select { cursor: default; }
 .editor-frame svg.zones { pointer-events: auto; touch-action: none; }
+
+/* duże ekrany: podgląd mieści się w wysokości okna (karty pasów widoczne bez przewijania pod ogromnym obrazem) */
+@media (min-width: 1101px) {
+  .video-area .frame { max-width: max(480px, calc((100vh - 300px) * 16 / 9)); margin-inline: auto; }
+}

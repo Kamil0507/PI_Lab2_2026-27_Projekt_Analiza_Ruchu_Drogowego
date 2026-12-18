@@ -1,11 +1,34 @@
 // Klient API backendu (FastAPI). W trybie dev Vite przekierowuje /api i /ws na :8000.
 
+// Stan połączenia z backendem: każde zapytanie aktualizuje flagę i powiadamia subskrybentów
+// (App pokazuje pasek "brak połączenia" zamiast pojedynczych, znikających komunikatów).
+let online = true
+const listeners = new Set()
+function setOnline(v) {
+  if (v === online) return
+  online = v
+  listeners.forEach((fn) => fn(v))
+}
+export const connection = {
+  get online() { return online },
+  subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) },
+}
+
 async function req(method, url, body) {
-  const res = await fetch(url, {
-    method,
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-  })
+  let res
+  try {
+    res = await fetch(url, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    })
+  } catch {
+    // fetch odrzuca tylko przy błędzie sieci – serwer nie odpowiada
+    setOnline(false)
+    throw new Error('brak połączenia z serwerem analizy')
+  }
+  // 502/503/504 – serwer pośredniczący (np. Vite w trybie dev) nie dosięga backendu
+  setOnline(![502, 503, 504].includes(res.status))
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`
     try {
@@ -53,9 +76,11 @@ export const SEVERITY = {
   high: { label: 'wysoki', color: '#ef4444' },
 }
 
+// czas od startu: 75 → "1:15", 3725 → "1:02:05"
 export const fmtTime = (s) => {
   if (s == null) return '–'
-  const m = Math.floor(s / 60)
-  const sec = Math.floor(s % 60)
-  return `${m}:${String(sec).padStart(2, '0')}`
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const sec = String(Math.floor(s % 60)).padStart(2, '0')
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`
 }
