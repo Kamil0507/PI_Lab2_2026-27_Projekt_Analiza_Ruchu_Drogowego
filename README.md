@@ -28,6 +28,7 @@ Kamera / nagranie → YOLO26 + ByteTrack → FrameResult → moduły → FastAPI
 | `traffic/stats_store.py` | Zgromadzone wyniki: zapis statystyk sesji do `data/stats/`, historia z wyborem zakresu | Kamil |
 | `tools/manual_count.py`, `tools/verify_counts.py` | Weryfikacja z obserwacją: ręczne liczenie i porównanie z systemem, test jazdy pod prąd | wszyscy |
 | `Dockerfile`, `docker-compose.yml` | Uruchomienie całego systemu w kontenerze | wszyscy |
+| `tools/export_onnx.py` | Eksport modeli do ONNX (~2x szybsza analiza na CPU) | Oskar |
 | `tools/build_dataset.py`, `tools/review_classes.py`, `tools/train_model.py` | Zbiór uczący z naszych kamer, przegląd klas, dotrenowanie i porównanie YOLO26 | Oskar |
 | `.github/workflows/ci.yml` | GitHub Actions: testy, lint, build frontendu i obrazu Dockera przy każdej zmianie | wszyscy |
 
@@ -55,6 +56,14 @@ python -m venv .venv
 ```
 
 Wagi `yolo26n.pt` pobierają się automatycznie przy pierwszym uruchomieniu.
+
+**Szybciej (zalecane):** eksport modeli do ONNX – analiza na CPU ok. 2x szybsza, wyniki identyczne.
+Detektor sam wybiera plik `.onnx` leżący obok wag `.pt` (o ile jest nowszy od nich), a GUI pokazuje
+przy modelu „· ONNX”. Obraz Dockera robi to przy budowaniu.
+
+```powershell
+.venv\Scripts\python tools\export_onnx.py
+```
 
 Klatki referencyjne kamer (`config/cameras/*.jpg`) nie są w repozytorium – to kadry z cudzych transmisji.
 Po sklonowaniu otwórz Edytor stref i kliknij „Nowa klatka ze źródła” (albo `POST /api/cameras/{id}/snapshot`).
@@ -129,6 +138,20 @@ cd frontend; npm run dev
 Potem otwórz http://localhost:5173. Zapytania `/api` i `/ws` są przekierowywane na :8000.
 
 ## Wydajność na CPU
+
+**ONNX Runtime (`tools/export_onnx.py`)** – pomiar 18.12.2026 na 75 klatkach (co 2.) z końcówek nagrań,
+YOLO26n + ByteTrack, liczba detekcji identyczna:
+
+| kamera | PyTorch | ONNX Runtime | OpenVINO (dynamiczne wejście) |
+|---|---|---|---|
+| Shibuya (cały kadr) | 9,2 kl/s | **17,7 kl/s** | 4,1 kl/s |
+| Shibuya, model dotrenowany | 6,9 kl/s | **18,9 kl/s** | 4,5 kl/s |
+| Fresno (wycinek stref) | 14,2 kl/s | **34,3 kl/s** | 9,4 kl/s |
+
+OpenVINO przy zmiennym rozmiarze wejścia (wycinek stref zależy od kamery) kompiluje model na nowo
+i jest wolniejsze, dlatego zostało odrzucone. Na żywo (Shibuya, co 2. klatka, model dotrenowany, ONNX)
+analiza nadąża: ok. 15 kl/s, odrzucone 2% klatek.
+
 
 - `--model yolo26n.pt` (najszybszy) lub `yolo26s.pt` (dokładniejszy).
 - `--stride 2` lub `3`: przetwarza co 2. lub 3. klatkę. ByteTrack radzi sobie z tym dobrze.

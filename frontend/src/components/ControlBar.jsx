@@ -99,7 +99,7 @@ export default function ControlBar({ camera, session, onStarted, onError }) {
           </Tooltip>
           <TextField select size="small" label="Model" value={running && session.model ? session.model : model}
                      onChange={(e) => setModel(e.target.value)} disabled={running} sx={{ minWidth: 200 }}>
-            {models.map((m) => <MenuItem key={m.id} value={m.id}>{m.label}</MenuItem>)}
+            {models.map((m) => <MenuItem key={m.id} value={m.id}>{m.label}{m.engine === 'onnx' ? ' · ONNX' : ''}</MenuItem>)}
           </TextField>
         </>
       )}

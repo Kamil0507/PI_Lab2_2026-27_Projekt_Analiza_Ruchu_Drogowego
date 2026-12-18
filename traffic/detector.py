@@ -15,6 +15,26 @@ from .contracts import VEHICLE_CLASSES, FrameResult, TrackedObject
 CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
 
 
+def onnx_weights(model: str) -> Path | None:
+    """Wersja ONNX modelu (`tools/export_onnx.py`), jeśli istnieje, jest aktualna i jest ONNX Runtime.
+
+    Na CPU ONNX Runtime liczy ~2x szybciej niż PyTorch, z identycznymi detekcjami
+    (pomiar 18.12.2026: Shibuya 9,2 -> 17,7 kl/s, Fresno 14,2 -> 34,3 kl/s). Plik starszy
+    od wag .pt (np. po ponownym uczeniu) jest pomijany – wtedy liczy PyTorch.
+    """
+    pt = Path(model)
+    onnx = pt.with_suffix(".onnx")
+    if pt.suffix != ".pt" or not onnx.exists():
+        return None
+    if pt.exists() and onnx.stat().st_mtime < pt.stat().st_mtime:
+        return None
+    try:
+        import onnxruntime  # noqa: F401
+    except ImportError:
+        return None
+    return onnx
+
+
 def tracker_for(model: str, default: str) -> str:
     """Konfiguracja ByteTrack dla modelu: config/bytetrack_<stem>.yaml, jeśli istnieje."""
     own = CONFIG_DIR / f"bytetrack_{Path(model).stem}.yaml"
@@ -38,6 +58,8 @@ class DetectorConfig:
     classes: dict[int, str] = field(default_factory=lambda: dict(VEHICLE_CLASSES))
     # Wątki PyTorch na CPU. None = domyślne Ultralytics (liczba rdzeni logicznych - 1).
     threads: int | None = None
+    # Szybszy ONNX Runtime zamiast PyTorch, gdy obok wag .pt leży aktualny plik .onnx.
+    use_onnx: bool = True
 
 
 Roi = tuple[float, float, float, float]   # (x1, y1, x2, y2) znormalizowane 0..1
@@ -77,7 +99,9 @@ class VehicleTracker:
         )
 
         self.cfg = cfg or DetectorConfig()
-        self.model = YOLO(self.cfg.model)
+        onnx = onnx_weights(self.cfg.model) if self.cfg.use_onnx else None
+        self.engine = "onnx" if onnx else "pytorch"
+        self.model = YOLO(str(onnx) if onnx else self.cfg.model, task="detect")
         self._threads_set = False
         # Klasy wybieramy po NAZWIE z modelu: model COCO ma pojazdy pod id 2,3,5,7, a nasz
         # dotrenowany model (tools/train_model.py) ma tylko 4 klasy pojazdów pod id 0–3.

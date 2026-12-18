@@ -2,6 +2,9 @@
 #   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
 ultralytics>=8.4      # YOLO26 + ByteTrack
 lap                   # wymagane przez ByteTrack
+onnxruntime           # ~2x szybsza analiza na CPU (modele .onnx z tools/export_onnx.py)
+onnx                  # eksport do ONNX
+onnxslim              # uproszczenie grafu przy eksporcie
 yt-dlp                # transmisje YouTube jako źródło obrazu
 opencv-python
 numpy

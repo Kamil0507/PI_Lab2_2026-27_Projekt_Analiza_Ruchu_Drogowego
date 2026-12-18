@@ -69,6 +69,13 @@ MODEL_LABELS = {
 }
 
 
+def _engine(model: str) -> str:
+    """Czym liczy model: ONNX Runtime (aktualny plik .onnx obok wag) albo PyTorch."""
+    from traffic.detector import onnx_weights
+
+    return "onnx" if onnx_weights(str(ROOT / model)) else "pytorch"
+
+
 def _available_models() -> list[str]:
     own = [f"models/{p.name}" for p in sorted(MODELS_DIR.glob("*.pt"))] if MODELS_DIR.is_dir() else []
     return ["yolo26n.pt", "yolo26s.pt", *own]
@@ -97,6 +104,7 @@ class Session:
         self.id = sid
         self.stride = stride
         self.model = model
+        self.engine = _engine(model)
         self.camera = camera
         self.source = source
         self.replay = replay
@@ -226,6 +234,7 @@ class Session:
             "status": self.status,
             "error": self.error,
             "started": self.started,
+            "engine": self.engine,
             "frames_processed": self.pipeline.frames_processed,
             # na żywo: klatki pominięte, bo analiza nie nadążała (zostaje w czasie rzeczywistym)
             "frames_dropped": self.pipeline.source_info.get("dropped", 0),
@@ -375,7 +384,7 @@ def camera_history(camera_id: str, hours: float = Query(24, gt=0, le=24 * 366), 
 
 @app.get("/api/models")
 def list_models():
-    return [{"id": m, "label": MODEL_LABELS.get(m, m)} for m in _available_models()]
+    return [{"id": m, "label": MODEL_LABELS.get(m, m), "engine": _engine(m)} for m in _available_models()]
 
 
 @app.get("/api/videos")

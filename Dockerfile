@@ -27,6 +27,8 @@ RUN python -c "from ultralytics import YOLO; YOLO('yolo26n.pt'); YOLO('yolo26s.p
 COPY traffic/ traffic/
 COPY backend/ backend/
 COPY tools/ tools/
+# wersje ONNX (~2x szybsza analiza na CPU); detektor wybiera je automatycznie
+RUN python tools/export_onnx.py yolo26n.pt yolo26s.pt
 COPY config/ config/
 COPY --from=frontend /src/dist frontend/dist
 EXPOSE 8000

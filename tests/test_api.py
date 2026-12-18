@@ -283,3 +283,18 @@ def test_class_vote_prefers_confident_large_detection():
     small = SimpleNamespace(bbox=(0, 0, 40, 20), conf=0.4)
     # jedna pewna, duża ramka „bus” przeważa trzy małe, niepewne „truck”
     assert GisModule.vote_weight(big) > 3 * GisModule.vote_weight(small)
+
+
+def test_onnx_weights_used_only_when_fresh(tmp_path):
+    import os
+
+    from traffic.detector import onnx_weights
+
+    pt, onnx = tmp_path / "m.pt", tmp_path / "m.onnx"
+    pt.write_bytes(b"pt")
+    assert onnx_weights(str(pt)) is None                   # brak eksportu → PyTorch
+    onnx.write_bytes(b"onnx")
+    os.utime(pt, (1000, 1000)); os.utime(onnx, (2000, 2000))
+    assert onnx_weights(str(pt)) == onnx                   # aktualny eksport → ONNX
+    os.utime(pt, (3000, 3000))
+    assert onnx_weights(str(pt)) is None                   # wagi nowsze od eksportu → PyTorch
