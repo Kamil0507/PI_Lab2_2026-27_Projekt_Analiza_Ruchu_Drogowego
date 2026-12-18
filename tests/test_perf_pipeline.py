@@ -126,3 +126,45 @@ def test_live_mode_drops_late_frames():
     assert info["dropped"] > 30
     assert got == sorted(got) and got[-1] == 74  # kolejność zachowana, ostatnia klatka dotarła
     assert len(got) + info["dropped"] == 75
+
+
+class _BurstCapture:
+    """Strumień HLS: 50 klatek (2 s przy 25 kl/s) dostępnych od razu, jak segment z bufora."""
+
+    def __init__(self, *a, **k):
+        self.i = -1
+
+    def isOpened(self):
+        return True
+
+    def get(self, prop):
+        return 25.0 if prop == cv2.CAP_PROP_FPS else self.i * 40.0
+
+    def grab(self):
+        self.i += 1
+        return self.i < 50
+
+    def read(self):
+        ok = self.grab()
+        return ok, (np.zeros((4, 4, 3), np.uint8) if ok else None)
+
+    def release(self):
+        pass
+
+
+def test_stream_burst_is_paced(monkeypatch):
+    """Segment HLS w jednej paczce: klatki rozłożone w czasie, analiza ~10 kl/s dostaje większość."""
+    import time
+
+    import traffic.pipeline as pl
+
+    monkeypatch.setattr(pl.cv2, "VideoCapture", _BurstCapture)
+    monkeypatch.setattr(pl, "resolve_source", lambda s: s)
+    info: dict = {}
+    got = []
+    t0 = time.monotonic()
+    for idx, ts, _ in iter_frames("https://example.test/live", 1, info=info):
+        got.append(idx)
+        time.sleep(0.1)  # analiza 10 kl/s
+    assert time.monotonic() - t0 > 1.5           # 2 s strumienia nie przeleciało w ułamku sekundy
+    assert len(got) >= 15                         # bez wyrównania: 1–2 klatki, reszta odrzucona

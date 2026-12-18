@@ -27,6 +27,7 @@ log = logging.getLogger(__name__)
 # ile ostatnich zdarzeń trzyma Pipeline.events (sesje na żywo trwają godzinami)
 MAX_EVENTS = 1000
 # bez nowej klatki przez tyle sekund strumień uznajemy za zerwany
+STREAM_PACE_MAX_S = 8.0   # większe odchylenie od zegara = nowe odniesienie (nieciągłość, zator)
 STREAM_TIMEOUT_S = 20
 
 
@@ -105,6 +106,18 @@ def iter_frames(source: str, stride: int = 1, realtime: bool = False,
                     lag = ts - (time.monotonic() - t0)
                     if lag > 0:
                         time.sleep(lag)
+                elif is_stream:
+                    # HLS przychodzi paczkami (segment = kilka sekund naraz). Bez wyrównania czytnik
+                    # wrzucał cały segment w ułamku sekundy, a analiza brała z niego jedną klatkę
+                    # (pomiar Shibuya: ~1 kl/s przetworzone, 9 kl/s odrzucone). Rozkładamy klatki
+                    # w czasie wg PTS – kosztem opóźnienia o jeden segment. Gdy źródło się spóźnia
+                    # (zator sieci), odniesienie przesuwa się, żeby nie gonić zaległości.
+                    now = time.monotonic()
+                    lag = ts - (now - t0)
+                    if lag > STREAM_PACE_MAX_S or lag < -STREAM_PACE_MAX_S:
+                        t0 = now - ts
+                    elif lag > 0 and stop.wait(lag):
+                        break
                 item = (idx, ts, frame)
                 if drop_late:
                     try:
