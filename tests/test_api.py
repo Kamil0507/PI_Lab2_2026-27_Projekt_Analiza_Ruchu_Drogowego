@@ -189,8 +189,9 @@ def test_history_accumulates_sessions_and_survives_restart(env):
     frames = []
     for i in range(1800):
         t = i / 10
-        # punkt kontaktu (65, 40) leży w trójkątnym pasie L1
-        objs = [TrackedObject(track_id=int(t // 60) + 1, cls="car", conf=0.9, bbox=(55, 20, 75, 40))] if t % 60 < 2 else []
+        # punkt kontaktu (65, 30→50) przejeżdża przez trójkątny pas L1 zgodnie z jego kierunkiem
+        y = 30 + 10 * (t % 60)
+        objs = [TrackedObject(track_id=int(t // 60) + 1, cls="car", conf=0.9, bbox=(55, y - 20, 75, y))] if t % 60 < 2 else []
         frames.append(FrameResult(frame_idx=i, ts=t, width=100, height=100, objects=objs))
     (root / "data" / "out" / "h.tracks.jsonl").write_text("\n".join(f.model_dump_json() for f in frames), encoding="utf-8")
     s = main.Session("abc", main._camera("cam1"), None, str(root / "data" / "out" / "h.tracks.jsonl"))

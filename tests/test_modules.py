@@ -364,3 +364,24 @@ def test_resolution_change_after_reconnect_keeps_zone_scale():
     # podgląd: mniejsza klatka jest skalowana do rozdzielczości wyników
     vis = draw(np.zeros((360, 640, 3), np.uint8), p.last_frame, p)
     assert vis.shape == (720, 1280, 3)
+
+
+def test_lane_counts_only_vehicles_travelling_along_lane():
+    """Pojazd stojący na skraju pasa nie jest liczony; szybki przejazd przed potwierdzeniem toru – jest."""
+    from traffic.contracts import FrameResult, TrackedObject
+    from traffic.modules.lanes import LaneModule
+    from traffic.zones import CameraConfig, Zone, ZoneIndex
+
+    cam = CameraConfig(camera_id="c", name="c", zones=[
+        Zone(id="L", type="lane", polygon=[(0.0, 0.0), (0.5, 0.0), (0.5, 1.0), (0.0, 1.0)], direction=(0, 1))])
+    lanes = LaneModule(ZoneIndex(cam, 1000, 1000))
+    for i in range(40):
+        t = i / 10
+        objs = [TrackedObject(track_id=1, cls="car", conf=0.9, bbox=(80, 280, 120, 300))]   # stoi
+        if i < 4:   # 2: przejeżdża przez pas w 0,4 s, potem jedzie dalej poza pasem
+            y = 200 + 100 * i
+            objs.append(TrackedObject(track_id=2, cls="car", conf=0.9, bbox=(230, y - 20, 270, y)))
+        else:
+            objs.append(TrackedObject(track_id=2, cls="car", conf=0.9, bbox=(630 + 10 * i, 580, 670 + 10 * i, 600)))
+        lanes.on_frame(FrameResult(frame_idx=i, ts=t, width=1000, height=1000, objects=objs))
+    assert lanes.snapshot()["lanes"][0]["total_vehicles"] == 1

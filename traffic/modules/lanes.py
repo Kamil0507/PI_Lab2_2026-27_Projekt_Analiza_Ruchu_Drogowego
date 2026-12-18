@@ -6,6 +6,13 @@ Porównanie pasów w oknach czasowych: `series` – dla każdego pasa przedział
 `bin_s` z liczbą pojazdów, średnią kolejką i płynnością (wykres w GUI, historia).
 Z homografią kamery (punkty obraz ↔ mapa): prędkość w km/h, próg kolejki w km/h
 (niezależny od odległości od kamery) i długość kolejki w metrach.
+
+Licznik pojazdów na pasie (`total_vehicles`, `series.vehicles`): pas z kierunkiem zalicza pojazd,
+gdy ten przejechał w wielokącie pasa co najmniej `MIN_TRAVEL` szerokości kadru zgodnie z kierunkiem
+pasa – pojazdy czekające na skraju pasa i skręcające przez jego róg nie są liczone. Obecność toru
+na pasie liczy się także sprzed potwierdzenia pojazdu (szybki przejazd przez mały wielokąt).
+Pomiar 19.12.2026 (tools/eval_measurement.py, odniesienie oznaczone wzrokowo): Kauai +12…+20% → +2…+5%,
+Shibuya (model dotrenowany) −16% → ok. −10%.
 """
 from __future__ import annotations
 
@@ -25,6 +32,8 @@ class LaneModule(AnalysisModule):
     MAX_BINS = 240  # 4 h przy przedziałach 1-minutowych; starsze są w zapisanej historii (data/stats)
 
     VEHICLE_LENGTH_M = 5.0   # długość kolejki = rozpiętość stojących pojazdów + jeden pojazd
+    MIN_TRAVEL = 40 / 1280   # minimalny przejazd po pasie zgodnie z kierunkiem [ułamek szerokości kadru]
+    FORGET_S = 10.0          # po tylu sekundach bez obserwacji tor przestaje czekać na zaliczenie pasa
 
     def __init__(self, zones, slow_speed_px_s: float = 15.0, smooth_frames: int = 15, bin_s: float = 60.0,
                  slow_speed_kmh: float = 5.0):
@@ -37,6 +46,10 @@ class LaneModule(AnalysisModule):
         # łączna liczba pojazdów na pasie – potwierdzone pojazdy, nie ID trackera
         self.counter = VehicleCounter(zones.width, zones.height)
         self._passed: dict[str, set[int]] = {z.id: set() for z in self.lanes}
+        # tor -> pas -> [x0, y0, x, y, zaliczony]; ostatnia obserwacja toru (do zapominania)
+        self._visits: dict[int, dict[str, list]] = {}
+        self._seen: dict[int, float] = {}
+        self._dir = {z.id: self._unit(z.direction) for z in self.lanes}
         self.bin_s = bin_s
         # przedział -> pas -> [pojazdy (zbiór), suma kolejki, suma płynności, liczba klatek z ruchem]
         self._bins: dict[int, dict[str, list]] = {}
@@ -77,9 +90,13 @@ class LaneModule(AnalysisModule):
                             m = self.zones.to_meters((x, y)) if kmh is not None else None
                             if m is not None:
                                 s["queued_m"].append(m)
-                    if tr.track_id in vehicles:
-                        self._passed[z.id].add(vehicles[tr.track_id])
-                        bins[z.id][0].add(vehicles[tr.track_id])
+                    v = self._visits.setdefault(tr.track_id, {}).get(z.id)
+                    if v is None:
+                        self._visits[tr.track_id][z.id] = [x, y, x, y, False]
+                    else:
+                        v[2], v[3] = x, y
+            self._seen[tr.track_id] = frame.ts
+        self._credit(vehicles, bins, frame)
         for zid, s in stats.items():
             self._buf[zid].append((s["count"], s["queue"], sum(s["speeds"]) / len(s["speeds"]) if s["speeds"] else None,
                                    sum(s["kmh"]) / len(s["kmh"]) if s["kmh"] else None, self._queue_m(s["queued_m"])))
@@ -89,6 +106,33 @@ class LaneModule(AnalysisModule):
                 acc[2] += 1 - s["queue"] / s["count"]
                 acc[3] += 1
         return []
+
+    @staticmethod
+    def _unit(d):
+        if not d:
+            return None
+        n = math.hypot(d[0], d[1])
+        return (d[0] / n, d[1] / n) if n else None
+
+    def _credit(self, vehicles: dict[int, int], bins: dict[str, list], frame: FrameResult) -> None:
+        """Zalicza pojazd na pasach, przez które przejechał jego tor (także przed potwierdzeniem)."""
+        min_travel = self.MIN_TRAVEL * frame.width
+        for tid, lanes in self._visits.items():
+            vid = vehicles.get(tid)
+            if vid is None:
+                continue
+            for zid, v in lanes.items():
+                if v[4]:
+                    continue
+                d = self._dir[zid]
+                if d is None or (v[2] - v[0]) * d[0] + (v[3] - v[1]) * d[1] >= min_travel:
+                    v[4] = True
+                    self._passed[zid].add(vid)
+                    bins[zid][0].add(vid)
+        old = [tid for tid, ts in self._seen.items() if frame.ts - ts > self.FORGET_S]
+        for tid in old:
+            self._seen.pop(tid, None)
+            self._visits.pop(tid, None)
 
     def _queue_m(self, pts: list[tuple[float, float]]) -> float | None:
         """Długość kolejki [m]: największa odległość między stojącymi pojazdami + jeden pojazd."""
