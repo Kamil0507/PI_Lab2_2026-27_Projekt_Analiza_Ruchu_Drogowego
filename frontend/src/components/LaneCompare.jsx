@@ -13,7 +13,7 @@ const WINDOWS = [
   { v: 0, label: 'cała sesja' },
 ]
 
-export function aggregateLanes(series, laneIds, minutes) {
+function aggregateLanes(series, laneIds, minutes) {
   return laneIds.map((id) => {
     const bins = series?.[id] || []
     const last = bins.length ? bins[bins.length - 1].t_start : 0

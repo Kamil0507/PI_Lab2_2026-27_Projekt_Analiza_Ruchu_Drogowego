@@ -61,6 +61,8 @@ export default function App() {
     }
   }, [])
 
+  // loadCameras ustawia stan dopiero po odpowiedzi serwera (await) – to synchronizacja z backendem
+  // oxlint-disable-next-line react/set-state-in-effect
   useEffect(() => { loadCameras() }, [loadCameras])
   useEffect(() => { if (cameraId) localStorage.setItem('cameraId', cameraId) }, [cameraId])
 

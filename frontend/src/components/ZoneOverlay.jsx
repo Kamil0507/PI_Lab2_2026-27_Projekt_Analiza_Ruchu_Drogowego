@@ -16,12 +16,12 @@ export function Overlay({ width, height, children, className = 'zones', ...rest 
   )
 }
 
-export function centroid(pts) {
+function centroid(pts) {
   const n = pts.length || 1
   return [pts.reduce((s, p) => s + p[0], 0) / n, pts.reduce((s, p) => s + p[1], 0) / n]
 }
 
-export function arrowFrom(zone, w, h, len = 55) {
+function arrowFrom(zone, w, h, len = 55) {
   if (!zone.direction) return null
   const [cx, cy] = centroid(zone.polygon)
   const [dx, dy] = zone.direction

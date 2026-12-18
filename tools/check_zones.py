@@ -20,8 +20,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from traffic.pipeline import Pipeline  # noqa: E402
-from traffic.zones import CameraConfig, ZoneIndex, angle_between  # noqa: E402
+from traffic.pipeline import Pipeline
+from traffic.zones import CameraConfig, ZoneIndex, angle_between
 
 
 def direction_agreement(cam: CameraConfig, tracks_path: str, min_disp: float = 40.0) -> dict[str, tuple[int, int]]:

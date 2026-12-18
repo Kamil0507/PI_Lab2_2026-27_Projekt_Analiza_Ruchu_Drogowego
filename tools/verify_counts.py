@@ -24,11 +24,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from traffic.contracts import FrameResult  # noqa: E402
-from traffic.counting import VehicleCounter  # noqa: E402
-from traffic.modules.anomalies import AnomalyModule  # noqa: E402
-from traffic.pipeline import Pipeline  # noqa: E402
-from traffic.zones import CameraConfig  # noqa: E402
+from traffic.contracts import FrameResult
+from traffic.counting import VehicleCounter
+from traffic.modules.anomalies import AnomalyModule
+from traffic.pipeline import Pipeline
+from traffic.zones import CameraConfig
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")

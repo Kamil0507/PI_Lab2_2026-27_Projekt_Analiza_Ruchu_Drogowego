@@ -6,4 +6,4 @@ from .prediction import PredictionModule
 
 ALL_MODULES: list[type[AnalysisModule]] = [PredictionModule, AnomalyModule, LaneModule, GisModule]
 
-__all__ = ["AnalysisModule", "AnomalyModule", "GisModule", "LaneModule", "PredictionModule", "ALL_MODULES"]
+__all__ = ["ALL_MODULES", "AnalysisModule", "AnomalyModule", "GisModule", "LaneModule", "PredictionModule"]

@@ -13,7 +13,7 @@ SEV_COLORS = {"low": (0, 200, 0), "medium": (0, 200, 255), "high": (0, 0, 255)}
 
 
 # Warstwa stref jest stała dla danej kamery i rozdzielczości – liczymy ją raz, nie w każdej klatce.
-_ZONE_LAYERS: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
+_ZONE_LAYERS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 
 def _zone_layer(zones, shape) -> tuple[np.ndarray, np.ndarray]:
@@ -54,12 +54,15 @@ def draw(frame: np.ndarray, fr: FrameResult, pipeline) -> np.ndarray:
         for e in anomalies.active_events():
             flagged[e.track_id] = e
 
+    gis = pipeline.modules.get("gis")
     for obj in fr.objects:
         x1, y1, x2, y2 = map(int, obj.bbox)
+        # podpis: klasa ustalona głosowaniem (stabilna), a nie z pojedynczej klatki
+        cls = (gis.track_class(obj.track_id) if gis else None) or obj.cls
         ev = flagged.get(obj.track_id)
         color = SEV_COLORS.get(ev.severity.value if ev.severity else None, (0, 0, 255)) if ev else (0, 255, 0)
         cv2.rectangle(img, (x1, y1), (x2, y2), color, 2)
-        label = f"#{obj.track_id} {obj.cls}" + (f" {ev.type}" if ev else "")
+        label = f"#{obj.track_id} {cls}" + (f" {ev.type}" if ev else "")
         cv2.putText(img, label, (x1, max(15, y1 - 5)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2)
         path = paths.get(obj.track_id)
         if path:

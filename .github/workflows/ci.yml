@@ -27,7 +27,7 @@ jobs:
           pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements.txt ruff
       - name: Lint (ruff)
-        run: ruff check traffic backend tools tests --select E9,F
+        run: ruff check traffic backend tools tests
       - name: Testy (pytest)
         run: python -m pytest -q
 
@@ -45,7 +45,7 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci --no-audit --no-fund
-      - run: npx oxlint src
+      - run: npx oxlint --deny-warnings src
       - run: npm run build
 
   docker:

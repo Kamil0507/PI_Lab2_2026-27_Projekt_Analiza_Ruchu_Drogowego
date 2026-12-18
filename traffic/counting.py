@@ -69,10 +69,10 @@ class VehicleCounter:
                 continue
             vx, vy = self._velocity(o)
             d = math.hypot(st.x0 - (o.x + vx * gap), st.y0 - (o.y + vy * gap))
-            if d < max(self.relink_px, 0.8 * o.w) and (best_d is None or d < best_d):
-                # pojazd nie może mieć dwóch aktywnych torów naraz
-                if not any(self._tracks[a].vehicle == o.vehicle for a in active if a in self._tracks):
-                    best, best_d = o.vehicle, d
+            # pojazd nie może mieć dwóch aktywnych torów naraz
+            if (d < max(self.relink_px, 0.8 * o.w) and (best_d is None or d < best_d)
+                    and not any(self._tracks[a].vehicle == o.vehicle for a in active if a in self._tracks)):
+                best, best_d = o.vehicle, d
         return best
 
     def update(self, frame: FrameResult) -> dict[int, int]:

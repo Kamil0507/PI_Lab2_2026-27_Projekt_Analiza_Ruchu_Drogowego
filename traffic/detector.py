@@ -12,7 +12,6 @@ import numpy as np
 
 from .contracts import VEHICLE_CLASSES, FrameResult, TrackedObject
 
-
 CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
 
 
@@ -73,7 +72,9 @@ class VehicleTracker:
     """
 
     def __init__(self, cfg: DetectorConfig | None = None, roi: Roi | None = None):
-        from ultralytics import YOLO  # import tu, żeby testy modułów nie wymagały torcha
+        from ultralytics import (
+            YOLO,  # import tu, żeby testy modułów nie wymagały torcha
+        )
 
         self.cfg = cfg or DetectorConfig()
         self.model = YOLO(self.cfg.model)
@@ -94,7 +95,7 @@ class VehicleTracker:
         if not self.roi:
             return frame, 0, 0, self.cfg.imgsz
         x1, y1 = int(self.roi[0] * w), int(self.roi[1] * h)
-        x2, y2 = int(round(self.roi[2] * w)), int(round(self.roi[3] * h))
+        x2, y2 = round(self.roi[2] * w), round(self.roi[3] * h)
         crop = frame[y1:y2, x1:x2]
         # ta sama skala co dla całego kadru: imgsz * (dłuższy bok wycinka / dłuższy bok kadru)
         size = self.cfg.imgsz * max(x2 - x1, y2 - y1) / max(w, h)

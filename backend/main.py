@@ -38,9 +38,9 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
+from traffic import stats_store
 from traffic.detector import DetectorConfig
 from traffic.pipeline import Pipeline
-from traffic import stats_store
 from traffic.render import draw
 from traffic.sources import resolve_source
 from traffic.zones import CameraConfig, is_valid_id
@@ -124,8 +124,11 @@ class Session:
         gis = self.pipeline.module_snapshot("gis")
         if not gis.get("series"):
             return
-        rec = stats_store.session_record(self.id, self.camera.camera_id, self.kind, self.started,
-                                         gis, self.pipeline.module_snapshot("lanes"))
+        rec = stats_store.session_record(
+            self.id, self.camera.camera_id, self.kind, self.started, gis, self.pipeline.module_snapshot("lanes"),
+            model=self.model, frames_processed=self.pipeline.frames_processed,
+            # nagrania nie gubią klatek; liczy się tylko odrzucanie na żywo
+            frames_dropped=self.pipeline.source_info.get("dropped", 0))
         try:
             stats_store.save(STATS_DIR, rec)
         except OSError:
@@ -166,7 +169,7 @@ class Session:
         except ValidationError:
             log.exception("Sesja %s: niepoprawny plik tracków", self.id)
             self.status, self.error = "error", "Plik tracków ma niepoprawny format (oczekiwany JSONL z FrameResult)"
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             log.exception("Sesja %s zakończona błędem", self.id)
             self.status, self.error = "error", str(e)[:300]
         finally:

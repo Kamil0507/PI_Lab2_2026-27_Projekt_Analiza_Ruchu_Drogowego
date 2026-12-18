@@ -23,8 +23,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from traffic.zones import CameraConfig, ZoneIndex  # noqa: E402
-from traffic.render import ZONE_COLORS  # noqa: E402
+from traffic.render import ZONE_COLORS
+from traffic.zones import CameraConfig, ZoneIndex
 
 
 def direction_color(dx: float, dy: float) -> tuple[int, int, int]:

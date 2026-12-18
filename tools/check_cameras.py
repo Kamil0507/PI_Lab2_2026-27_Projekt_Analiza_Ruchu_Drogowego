@@ -25,9 +25,9 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from traffic.contracts import VEHICLE_CLASSES  # noqa: E402
-from traffic.sources import is_youtube, resolve_source  # noqa: E402
-from traffic.zones import CameraConfig, ZoneIndex  # noqa: E402
+from traffic.contracts import VEHICLE_CLASSES
+from traffic.sources import is_youtube, resolve_source
+from traffic.zones import CameraConfig, ZoneIndex
 
 
 def grab(cam: CameraConfig, seconds: float) -> dict:

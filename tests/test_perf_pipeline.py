@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 import pytest
 
-import traffic.detector as detector
+from traffic import detector
 from traffic.contracts import FrameResult, TrackedObject
 from traffic.pipeline import Pipeline, iter_frames
 from traffic.render import draw

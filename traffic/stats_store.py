@@ -20,11 +20,36 @@ from typing import Any
 
 KINDS = ("live", "video", "replay")
 ALLOWED_BINS = (60, 300, 900, 3600, 86400)   # 1 min, 5 min, 15 min, 1 h, 1 doba
+# Sesja na żywo, która przeanalizowała mniej niż tę część klatek (reszta odrzucona, bo analiza
+# nie nadążała), zaniża liczby – nie trafia do historii. Dotyczy m.in. sesji sprzed poprawki
+# tempa HLS (commit abe0593), które brały ~1 klatkę z 10.
+MIN_COVERAGE = 0.3
+
+
+def coverage(frames_processed: int, frames_dropped: int) -> float | None:
+    """Jaka część klatek (po stride) trafiła do analizy; None bez danych."""
+    total = frames_processed + frames_dropped
+    return round(frames_processed / total, 3) if total else None
+
+
+def excluded_reason(rec: dict[str, Any]) -> str | None:
+    """Powód pominięcia sesji w historii (None = sesja liczy się)."""
+    if rec.get("excluded"):
+        return str(rec["excluded"])
+    cov = rec.get("coverage")
+    if cov is not None and cov < MIN_COVERAGE:
+        return f"przeanalizowano tylko {cov:.0%} klatek"
+    return None
 
 
 def session_record(session_id: str, camera_id: str, kind: str, started: float,
-                   gis: dict[str, Any], lanes: dict[str, Any]) -> dict[str, Any]:
+                   gis: dict[str, Any], lanes: dict[str, Any], *, model: str | None = None,
+                   frames_processed: int = 0, frames_dropped: int = 0) -> dict[str, Any]:
     return {
+        "model": model,
+        "frames_processed": frames_processed,
+        "frames_dropped": frames_dropped,
+        "coverage": coverage(frames_processed, frames_dropped),
         "session_id": session_id,
         "camera_id": camera_id,
         "kind": kind,
@@ -68,7 +93,13 @@ def history(records: list[dict[str, Any]], t_from: float, t_to: float, bin_s: in
     observed: dict[int, float] = defaultdict(float)  # ile sekund obserwacji przypadło na przedział
     lanes: dict[str, dict[str, float]] = defaultdict(lambda: {"vehicles": 0, "q": 0.0, "fl": 0.0, "n": 0})
     sessions = set()
+    excluded = []
     for rec in records:
+        reason = excluded_reason(rec)
+        if reason:
+            if any(t_from <= rec["started"] + s["t_start"] < t_to for s in rec.get("series", [])):
+                excluded.append({"session_id": rec["session_id"], "started": rec["started"], "reason": reason})
+            continue
         t0 = rec["started"]
         src_bin = rec.get("bin_s", 60.0)
         for s in rec.get("series", []):
@@ -120,6 +151,7 @@ def history(records: list[dict[str, Any]], t_from: float, t_to: float, bin_s: in
             "per_hour": round(total / observed_s * 3600, 1) if observed_s else None,
             "peak": {"t": peak["t"], "vehicles": peak["vehicles"]} if peak else None,
             "by_class": dict(by_class),
+            "excluded": excluded,
         },
         "lanes": [
             {

@@ -15,9 +15,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from traffic.detector import DetectorConfig  # noqa: E402
-from traffic.pipeline import Pipeline  # noqa: E402
-from traffic.zones import CameraConfig  # noqa: E402
+from traffic.detector import DetectorConfig
+from traffic.pipeline import Pipeline
+from traffic.zones import CameraConfig
 
 
 def main() -> None:

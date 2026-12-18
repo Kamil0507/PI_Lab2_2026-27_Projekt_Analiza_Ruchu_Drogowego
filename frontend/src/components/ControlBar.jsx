@@ -38,7 +38,8 @@ export default function ControlBar({ camera, session, onStarted, onError }) {
   const files = mode === 'video' ? videos.videos : mode === 'replay' ? videos.tracks : []
   // pliki tej kamery na górze listy
   const sorted = [...files].sort((a, b) => b.name.startsWith(camera.camera_id) - a.name.startsWith(camera.camera_id))
-  useEffect(() => { setFile(sorted[0]?.path || '') }, [mode, videos]) // eslint-disable-line react-hooks/exhaustive-deps
+  // wybór użytkownika, o ile jest na liście bieżącego trybu; inaczej pierwszy plik tej kamery
+  const chosen = sorted.some((f) => f.path === file) ? file : sorted[0]?.path || ''
 
   const running = session && ['running', 'starting'].includes(session.status)
   // podczas trwającej sesji pokazujemy jej faktyczne źródło, a nie ostatni wybór w formularzu
@@ -49,8 +50,8 @@ export default function ControlBar({ camera, session, onStarted, onError }) {
     setBusy(true)
     try {
       const body = { camera_id: camera.camera_id, stride: Number(stride), model }
-      if (mode === 'video') body.source = file
-      if (mode === 'replay') body.replay = file
+      if (mode === 'video') body.source = chosen
+      if (mode === 'replay') body.replay = chosen
       const s = await api.startSession(body)
       onStarted(s.id)
     } catch (e) {
@@ -81,7 +82,7 @@ export default function ControlBar({ camera, session, onStarted, onError }) {
               sx={{ fontFamily: MONO, maxWidth: 320 }} />
       )}
       {!running && mode !== 'live' && (
-        <TextField select size="small" label="Plik" value={sorted.length ? file : ''} onChange={(e) => setFile(e.target.value)}
+        <TextField select size="small" label="Plik" value={chosen} onChange={(e) => setFile(e.target.value)}
                    sx={{ minWidth: 220, maxWidth: 360 }}
                    slotProps={{ select: { displayEmpty: true, renderValue: (v) => (v ? v.split(/[\\/]/).pop() : 'brak plików') } }}>
           {sorted.length === 0 && <MenuItem value="" disabled>brak plików</MenuItem>}
@@ -109,7 +110,7 @@ export default function ControlBar({ camera, session, onStarted, onError }) {
         </Button>
       ) : (
         <Button variant="contained" color="primary" startIcon={<PlayArrowIcon />} onClick={start}
-                disabled={busy || (mode !== 'live' && !file)}>
+                disabled={busy || (mode !== 'live' && !chosen)}>
           Uruchom analizę
         </Button>
       )}

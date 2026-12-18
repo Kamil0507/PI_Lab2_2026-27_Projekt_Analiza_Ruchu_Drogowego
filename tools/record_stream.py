@@ -19,8 +19,8 @@ import cv2
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from traffic.sources import resolve_source  # noqa: E402
-from traffic.zones import CameraConfig  # noqa: E402
+from traffic.sources import resolve_source
+from traffic.zones import CameraConfig
 
 
 def main() -> None:

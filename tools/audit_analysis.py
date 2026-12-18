@@ -24,11 +24,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from traffic.contracts import FrameResult  # noqa: E402
-from traffic.pipeline import Pipeline  # noqa: E402
-from traffic.zones import CameraConfig  # noqa: E402
-
-
+from traffic.contracts import FrameResult
+from traffic.pipeline import Pipeline
+from traffic.zones import CameraConfig
 
 # konsola Windows (cp1250) nie zna znaków typu ≥
 if hasattr(sys.stdout, "reconfigure"):

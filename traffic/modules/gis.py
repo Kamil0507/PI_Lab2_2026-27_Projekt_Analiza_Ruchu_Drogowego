@@ -42,6 +42,7 @@ class GisModule(AnalysisModule):
         self._first_bin: int | None = None
         self._positions: list[dict[str, Any]] = []
         self._last_ts = 0.0
+        self._track_vehicle: dict[int, int] = {}
 
     def on_frame(self, frame: FrameResult) -> list[Event]:
         b = int(frame.ts // self.bin_s)
@@ -50,11 +51,12 @@ class GisModule(AnalysisModule):
         self._last_ts = frame.ts
         self._positions = []
         vehicles = self.counter.update(frame)
+        self._track_vehicle = vehicles
         for obj in frame.objects:
             v = vehicles.get(obj.track_id)
             if v is not None:
                 self._bins[b].add(v)
-                self._class_votes[v][obj.cls] += 1
+                self._class_votes[v][obj.cls] += self.vote_weight(obj)
                 self._last_seen[v] = frame.ts
             geo = self.zones.to_geo(obj.anchor)
             if geo:
@@ -70,6 +72,22 @@ class GisModule(AnalysisModule):
     def level(self, count: int) -> str:
         lo, mid = self.thresholds
         return "low" if count < lo else "medium" if count < mid else "high"
+
+    @staticmethod
+    def vote_weight(obj) -> float:
+        """Głos klasy ważony pewnością i wielkością ramki.
+
+        Pojazd na skraju kadru, częściowo zasłonięty albo daleko ma małą ramkę i niepewną
+        klasę (bus raz jest „bus”, raz „truck”). Pewne, duże ujęcie z bliska waży więcej,
+        więc klasa pojazdu ustala się szybciej i rzadziej zmienia.
+        """
+        x1, y1, x2, y2 = obj.bbox
+        return max(obj.conf, 0.05) * max((x2 - x1) * (y2 - y1), 1.0) ** 0.5
+
+    def track_class(self, track_id: int) -> str | None:
+        """Ustalona (zagłosowana) klasa pojazdu prowadzonego przez tor – do podpisu w podglądzie."""
+        v = self._track_vehicle.get(track_id)
+        return self._cls(v) if v is not None and (v in self._class_votes or v in self._cls_cache) else None
 
     def _cls(self, vehicle: int) -> str:
         votes = self._class_votes.get(vehicle)

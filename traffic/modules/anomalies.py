@@ -13,7 +13,6 @@ Do rozwinięcia: dostrojenie funkcji przynależności i reguł, kolejne wejścia
 from __future__ import annotations
 
 from collections import deque
-
 from typing import Any
 
 from ..contracts import Event, FrameResult, Severity

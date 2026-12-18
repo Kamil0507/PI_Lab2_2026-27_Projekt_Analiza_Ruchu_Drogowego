@@ -79,7 +79,7 @@ class Homography(BaseModel):
     geo_points: list[tuple[float, float]]
 
     @model_validator(mode="after")
-    def _check_pairs(self) -> "Homography":
+    def _check_pairs(self) -> Homography:
         if len(self.image_points) != len(self.geo_points):
             raise ValueError("homography: tyle samo punktów obrazu i mapy")
         if len(self.image_points) < 4:
@@ -133,7 +133,7 @@ class CameraConfig(BaseModel):
         return [z for z in self.zones if z.type == type_]
 
     @classmethod
-    def load(cls, path: str | Path) -> "CameraConfig":
+    def load(cls, path: str | Path) -> CameraConfig:
         return cls.model_validate(json.loads(Path(path).read_text(encoding="utf-8")))
 
     def save(self, path: str | Path) -> None:

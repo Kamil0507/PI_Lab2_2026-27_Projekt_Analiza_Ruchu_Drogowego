@@ -249,7 +249,7 @@ class Pipeline:
         if self._tracker is None:
             self._tracker = VehicleTracker(detector_cfg, roi=roi_from_zones(self.camera))
         tracker = self._tracker
-        jf = open(tracks_out, "w", encoding="utf-8") if tracks_out else None
+        jf = open(tracks_out, "w", encoding="utf-8") if tracks_out else None  # noqa: SIM115 – zamykany w finally
         writer = None
         info = self.source_info
         frames = iter_frames(source, stride, realtime, info, stop_event=self.stop_flag)

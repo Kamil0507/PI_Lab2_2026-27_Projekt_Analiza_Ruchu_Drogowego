@@ -31,7 +31,7 @@ import cv2
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from traffic.zones import CameraConfig  # noqa: E402
+from traffic.zones import CameraConfig
 
 SPEEDS = (0.25, 0.5, 1.0, 1.5, 2.0)
 

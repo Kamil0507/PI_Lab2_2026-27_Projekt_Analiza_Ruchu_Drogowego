@@ -49,13 +49,16 @@ export default function HistoryPanel({ camera, liveHere }) {
   const [withRecordings, setWithRecordings] = useState(false)
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
+  // błędny zakres wyliczany w renderze – bez zapytania do serwera
+  const rangeError = range === 'custom' && !(new Date(custom.from) < new Date(custom.to))
+    ? 'Początek zakresu musi być przed końcem' : null
 
   const load = useCallback(() => {
     const params = { bin_s: bin, kinds: withRecordings ? 'live,video,replay' : 'live' }
     if (range === 'custom') {
       params.from = new Date(custom.from).getTime() / 1000
       params.to = new Date(custom.to).getTime() / 1000
-      if (!(params.from < params.to)) { setError('Początek zakresu musi być przed końcem'); return }
+      if (!(params.from < params.to)) return
     } else {
       params.hours = range
     }
@@ -124,7 +127,13 @@ export default function HistoryPanel({ camera, liveHere }) {
           </Tooltip>
         </Stack>
 
-        {error && <Alert severity="error" variant="outlined" sx={{ mb: 2 }}>{error}</Alert>}
+        {(rangeError || error) && <Alert severity="error" variant="outlined" sx={{ mb: 2 }}>{rangeError || error}</Alert>}
+        {sum?.excluded?.length > 0 && (
+          <Alert severity="info" variant="outlined" sx={{ mb: 2 }}>
+            Pominięto {sum.excluded.length} {sum.excluded.length === 1 ? 'sesję' : 'sesje'} o niepełnych danych:{' '}
+            {sum.excluded.map((e) => `${fmtStamp(e.started, 60)} – ${e.reason}`).join('; ')}
+          </Alert>
+        )}
 
         {!series.length ? (
           <Typography color="text.secondary" align="center" sx={{ py: 4 }}>

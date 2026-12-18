@@ -7,7 +7,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-import backend.main as main
+from backend import main
 from traffic.contracts import FrameResult, TrackedObject
 
 
@@ -167,7 +167,7 @@ def test_replay_realtime_stops_quickly_despite_huge_time_gap(env):
 
 
 def test_camera_source_must_be_stream_url_or_data_file(env):
-    client, root = env
+    client, _root = env
     cfg = client.get("/api/cameras/cam1").json()
     cfg["source"] = "file:///C:/Windows/win.ini"
     client.put("/api/cameras/cam1", json=cfg)
@@ -258,3 +258,28 @@ def test_tracker_config_per_model():
     from traffic.detector import tracker_for
     assert tracker_for("models/yolo26n_traffic.pt", "x").endswith("bytetrack_yolo26n_traffic.yaml")
     assert tracker_for("yolo26n.pt", "domyslny") == "domyslny"
+
+
+def test_history_skips_sessions_with_low_frame_coverage():
+    from traffic import stats_store
+
+    s = {"t_start": 0, "t_end": 60, "vehicles": 10, "by_class": {"car": 10}}
+    good = stats_store.session_record("a", "c", "live", 1000.0, {"series": [s]}, {},
+                                      frames_processed=900, frames_dropped=100)
+    bad = stats_store.session_record("b", "c", "live", 1000.0, {"series": [s]}, {},
+                                     frames_processed=100, frames_dropped=900)
+    old = {**good, "session_id": "o", "coverage": None, "excluded": "przed poprawką"}
+    h = stats_store.history([good, bad, old], 0, 5000, 60)
+    assert h["summary"]["vehicles"] == 10 and h["summary"]["sessions"] == 1
+    assert {e["session_id"] for e in h["summary"]["excluded"]} == {"b", "o"}
+
+
+def test_class_vote_prefers_confident_large_detection():
+    from types import SimpleNamespace
+
+    from traffic.modules.gis import GisModule
+
+    big = SimpleNamespace(bbox=(0, 0, 200, 100), conf=0.9)
+    small = SimpleNamespace(bbox=(0, 0, 40, 20), conf=0.4)
+    # jedna pewna, duża ramka „bus” przeważa trzy małe, niepewne „truck”
+    assert GisModule.vote_weight(big) > 3 * GisModule.vote_weight(small)
