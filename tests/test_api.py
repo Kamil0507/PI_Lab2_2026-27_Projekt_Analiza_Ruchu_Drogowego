@@ -239,3 +239,22 @@ def test_live_session_gives_up_after_repeated_failures(env, monkeypatch):
     s = main.Session("live2", main._camera("cam1"), "https://example.com/x", None)
     s._run()
     assert s.status == "error" and "3 próbach" in s.error
+
+
+def test_models_list_and_only_known_models_accepted(env, monkeypatch, tmp_path):
+    client, root = env
+    models = root / "models"
+    models.mkdir()
+    (models / "yolo26n_traffic.pt").write_bytes(b"")
+    monkeypatch.setattr(main, "MODELS_DIR", models)
+    ids = [m["id"] for m in client.get("/api/models").json()]
+    assert ids == ["yolo26n.pt", "yolo26s.pt", "models/yolo26n_traffic.pt"]
+    r = client.post("/api/sessions", json={"camera_id": "cam1", "replay": "data/out/t.tracks.jsonl",
+                                           "model": "../secret.pt"})
+    assert r.status_code == 400
+
+
+def test_tracker_config_per_model():
+    from traffic.detector import tracker_for
+    assert tracker_for("models/yolo26n_traffic.pt", "x").endswith("bytetrack_yolo26n_traffic.yaml")
+    assert tracker_for("yolo26n.pt", "domyslny") == "domyslny"

@@ -13,11 +13,22 @@ import numpy as np
 from .contracts import VEHICLE_CLASSES, FrameResult, TrackedObject
 
 
+CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
+
+
+def tracker_for(model: str, default: str) -> str:
+    """Konfiguracja ByteTrack dla modelu: config/bytetrack_<stem>.yaml, jeśli istnieje."""
+    own = CONFIG_DIR / f"bytetrack_{Path(model).stem}.yaml"
+    return str(own) if own.exists() else default
+
+
 @dataclass
 class DetectorConfig:
     model: str = "yolo26n.pt"           # n/s/m/l/x – na CPU zacznij od n lub s
     # Własna konfiguracja ByteTrack (dłuższa pamięć zgubionych torów, wyższy próg nowego toru).
-    tracker: str = str(Path(__file__).resolve().parents[1] / "config" / "bytetrack_traffic.yaml")
+    # Model może mieć własne progi: config/bytetrack_<nazwa modelu>.yaml (np. dotrenowany model
+    # daje pewniejsze wyniki, więc nowy tor zakłada od wyższego progu) – patrz tracker_for().
+    tracker: str = str(CONFIG_DIR / "bytetrack_traffic.yaml")
     # Niski próg celowo: ByteTrack w 2. etapie dopasowuje słabe detekcje (0.1–0.25) do istniejących
     # torów i dzięki temu nie gubi pojazdu przy zasłonięciu. Nowy tor powstaje dopiero od
     # new_track_thresh (0.35). Przy conf=0.3 słabe detekcje znikały przed trackerem → ~2x więcej ID.
@@ -67,8 +78,15 @@ class VehicleTracker:
         self.cfg = cfg or DetectorConfig()
         self.model = YOLO(self.cfg.model)
         self._threads_set = False
-        self._classes = list(self.cfg.classes)
+        # Klasy wybieramy po NAZWIE z modelu: model COCO ma pojazdy pod id 2,3,5,7, a nasz
+        # dotrenowany model (tools/train_model.py) ma tylko 4 klasy pojazdów pod id 0–3.
+        wanted = set(self.cfg.classes.values())
+        self._names = {i: n for i, n in self.model.names.items() if n in wanted}
+        if not self._names:
+            raise ValueError(f"Model {self.cfg.model} nie zna żadnej z klas: {', '.join(sorted(wanted))}")
+        self._classes = list(self._names)
         self.roi = roi
+        self.tracker = tracker_for(self.cfg.model, self.cfg.tracker)
 
     def _crop(self, frame: np.ndarray) -> tuple[np.ndarray, int, int, int]:
         """Wycinek do detekcji, jego przesunięcie (x, y) i rozmiar wejścia YOLO."""
@@ -95,7 +113,7 @@ class VehicleTracker:
         results = self.model.track(
             crop,
             persist=True,
-            tracker=self.cfg.tracker,
+            tracker=self.tracker,
             conf=self.cfg.conf,
             iou=self.cfg.iou,
             imgsz=imgsz,
@@ -116,7 +134,7 @@ class VehicleTracker:
             xyxy = boxes.xyxy.tolist()
             cls = boxes.cls.int().tolist()
             conf = boxes.conf.tolist()
-            names = self.cfg.classes
+            names = self._names
             for tid, bb, c, p in zip(ids, xyxy, cls, conf):
                 objects.append(
                     TrackedObject(

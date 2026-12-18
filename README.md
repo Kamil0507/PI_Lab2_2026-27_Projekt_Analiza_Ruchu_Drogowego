@@ -28,6 +28,7 @@ Kamera / nagranie → YOLO26 + ByteTrack → FrameResult → moduły → FastAPI
 | `traffic/stats_store.py` | Zgromadzone wyniki: zapis statystyk sesji do `data/stats/`, historia z wyborem zakresu | Kamil |
 | `tools/manual_count.py`, `tools/verify_counts.py` | Weryfikacja z obserwacją: ręczne liczenie i porównanie z systemem, test jazdy pod prąd | wszyscy |
 | `Dockerfile`, `docker-compose.yml` | Uruchomienie całego systemu w kontenerze | wszyscy |
+| `tools/build_dataset.py`, `tools/review_classes.py`, `tools/train_model.py` | Zbiór uczący z naszych kamer, przegląd klas, dotrenowanie i porównanie YOLO26 | Oskar |
 | `.github/workflows/ci.yml` | GitHub Actions: testy, lint, build frontendu i obrazu Dockera przy każdej zmianie | wszyscy |
 
 Każdy moduł ma wersję bazową, która już działa (testy w `tests/`). Właściciel rozwija ją dalej;
@@ -294,6 +295,58 @@ wyniki wpisujemy do tabeli poniżej.
 | Kamera, fragment | Człowiek | System | Różnica |
 |---|---|---|---|
 | _do uzupełnienia_ | | | |
+
+## Dotrenowanie modelu na naszych kamerach
+
+Model COCO nie zna naszych ujęć (widok z góry, noc, deszcz, nakładki) i ma klasy niedopasowane do analizy
+ruchu. Przegląd 610 wycinków na nagraniach z 18.12.2026 pokazał, że:
+
+* w COCO **pickup = „truck”** – na kamerach w USA prawie każda „ciężarówka” to pickup albo SUV,
+* w Shibuyi „ciężarówki” to w większości busy i minivany, a prawdziwe ciężarówki reklamowe są brane za autobusy,
+* ~60 „autobusów” to fałszywe wykrycia: barierka wiaduktu i wiata przystanku w Shibuyi.
+
+Dlatego klasy w naszym modelu znaczą: **car** – samochody osobowe z pickupami, SUV-ami, busami i vanami;
+**truck** – ciężarówki i furgony; **bus** – autobusy; **motorcycle** – jednoślady.
+
+Proces (wszystko lokalnie, zbiór w `data/dataset/` nie trafia do repozytorium – to kadry z cudzych transmisji):
+
+```powershell
+# 1. klatki z nagrań wszystkich kamer + etykiety z dużego modelu (YOLO26x, 1280 px), strefy ignore zamalowane
+.venv\Scripts\python tools\build_dataset.py --out data\dataset\traffic_v1 --per-video 50
+# 2. przegląd klas: montaże wycinków, poprawki w CSV (id,klasa), zastosowanie
+.venv\Scripts\python tools\review_classes.py montage --dataset data\dataset\traffic_v1
+.venv\Scripts\python tools\review_classes.py apply --dataset data\dataset\traffic_v1 --fixes poprawki.csv
+# 3. uczenie YOLO26n (CPU, ~4 min/epokę) i porównanie z modelem bazowym
+.venv\Scripts\python tools\train_model.py train --data data\dataset\traffic_v1\data.yaml --epochs 40
+.venv\Scripts\python tools\train_model.py compare --data data\dataset\traffic_v1\data.yaml
+```
+
+**Wynik (18.12.2026, 40 epok na CPU, 315 klatek uczących / 135 walidacyjnych z końcówek nagrań):**
+
+| model | mAP50 | mAP50-95 | car | bus | truck |
+|---|---|---|---|---|---|
+| YOLO26n bazowy (COCO) | 0,380 | 0,301 | 0,36 | 0,45 | 0,12 |
+| YOLO26n dotrenowany | **0,555** | **0,438** | 0,63 | 0,73 | 0,39 |
+
+(mAP50-95 dla klas). Na 60 s końcówek nagrań, których model nie widział:
+
+| kamera | krótkie tory < 0,5 s: bazowy → dotrenowany | pojazdy | uwagi |
+|---|---|---|---|
+| Shibuya | 12% → 8% | 46 → 42 | rozpoznaje ciężarówki reklamowe, mniej „autobusów” |
+| Kauai | 18% → 8% | 43 → 45 | |
+| Jackson | 5% → 0% | 18 → 18 | pickup nie jest już „truck/motorcycle” |
+| Fresno | 34% → 19% | 50 → 56 | |
+
+Szybkość bez zmian (ta sama architektura). Dotrenowany model ma własne progi trackera
+(`config/bytetrack_yolo26n_traffic.yaml`, wybierane po nazwie modelu) – z progami modelu COCO
+zakładał za dużo krótkich torów. **Ograniczenia:** etykiety walidacyjne pochodzą z YOLO26x
+poprawionego ręcznie, a nie z pełnego ręcznego oznaczenia; motocykli w zbiorze prawie nie ma
+(1 przykład), więc model ich praktycznie nie wykrywa; noc i deszcz są reprezentowane słabo.
+Rzeczywistą poprawę liczenia trzeba potwierdzić ręcznym liczeniem (`tools/manual_count.py`).
+
+Wynik trafia do `models/yolo26n_traffic.pt` i pojawia się w GUI na liście modeli
+(„YOLO26n dotrenowany na naszych kamerach”). Detektor wybiera klasy po nazwie, więc działa zarówno
+z modelem COCO, jak i z naszym 4-klasowym.
 
 ## Konfiguracja stref
 

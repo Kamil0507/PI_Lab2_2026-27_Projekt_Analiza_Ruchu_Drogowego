@@ -60,6 +60,18 @@ RECONNECT_DELAYS_S = (2, 5, 10, 30, 60)
 
 # Tylko znane wagi: plik .pt to pickle – wczytanie dowolnego pliku może wykonać kod.
 ALLOWED_MODELS = {"yolo26n.pt", "yolo26s.pt", "yolo26m.pt"}
+# Modele dotrenowane na naszych kamerach (tools/train_model.py) – tylko pliki .pt z tego katalogu.
+MODELS_DIR = ROOT / "models"
+MODEL_LABELS = {
+    "yolo26n.pt": "YOLO26n (szybki)",
+    "yolo26s.pt": "YOLO26s (dokładniejszy)",
+    "models/yolo26n_traffic.pt": "YOLO26n dotrenowany na naszych kamerach",
+}
+
+
+def _available_models() -> list[str]:
+    own = [f"models/{p.name}" for p in sorted(MODELS_DIR.glob("*.pt"))] if MODELS_DIR.is_dir() else []
+    return ["yolo26n.pt", "yolo26s.pt", *own]
 # Analiza obrazu mocno obciąża CPU – na raz działa tylko jedna (odtwarzanie tracków bez limitu).
 MAX_VIDEO_SESSIONS = 1
 # Zakończone sesje trzymamy w pamięci (wyniki do wglądu), ale nie bez końca.
@@ -358,6 +370,11 @@ def camera_history(camera_id: str, hours: float = Query(24, gt=0, le=24 * 366), 
     return stats_store.history(recs, t_from, t_to, bin_s)
 
 
+@app.get("/api/models")
+def list_models():
+    return [{"id": m, "label": MODEL_LABELS.get(m, m)} for m in _available_models()]
+
+
 @app.get("/api/videos")
 def list_videos():
     def entries(pattern: str):
@@ -380,8 +397,8 @@ class StartSession(BaseModel):
 @app.post("/api/sessions")
 def start_session(req: StartSession):
     cam = _camera(req.camera_id)
-    if req.model not in ALLOWED_MODELS:
-        raise HTTPException(400, f"Dozwolone modele: {', '.join(sorted(ALLOWED_MODELS))}")
+    if req.model not in ALLOWED_MODELS and req.model not in _available_models():
+        raise HTTPException(400, f"Dozwolone modele: {', '.join(_available_models())}")
     replay = source = None
     if req.replay:
         replay = _data_file(req.replay, TRACKS_DIR, (".jsonl",))

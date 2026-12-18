@@ -24,6 +24,7 @@ export const api = {
   refreshSnapshot: (id) => req('POST', `/api/cameras/${id}/snapshot`),
   snapshotUrl: (id, v = 0) => `/api/cameras/${id}/snapshot?v=${v}`,
   videos: () => req('GET', '/api/videos'),
+  models: () => req('GET', '/api/models'),
   history: (id, params) => req('GET', `/api/cameras/${id}/history?${new URLSearchParams(params)}`),
   sessions: () => req('GET', '/api/sessions'),
   startSession: (body) => req('POST', '/api/sessions', body),

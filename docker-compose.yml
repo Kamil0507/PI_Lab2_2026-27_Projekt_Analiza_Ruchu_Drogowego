@@ -10,4 +10,6 @@ services:
       - ./data:/app/data
       # konfiguracja kamer i strefy zmieniane w edytorze GUI
       - ./config/cameras:/app/config/cameras
+      # modele dotrenowane na naszych kamerach (tools/train_model.py)
+      - ./models:/app/models
     restart: unless-stopped

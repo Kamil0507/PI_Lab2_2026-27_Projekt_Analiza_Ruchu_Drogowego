@@ -69,7 +69,7 @@ def main() -> None:
         vis = frame.copy()
         h, w = vis.shape[:2]
         for i, z in enumerate(lanes, 1):
-            pts = z.to_pixels(w, h)
+            pts = z.to_pixels(w, h).astype("int32")
             cv2.polylines(vis, [pts], True, (255, 200, 60), 2)
             cx, cy = pts.mean(axis=0).astype(int)
             n = sum(1 for _, lane in rows if lane == z.id)

@@ -24,3 +24,5 @@ config/cameras/*.jpg
 .claude/
 # specyfikacja (dokument Word) – poza publicznym repo; usuń tę linię, jeśli ma tu być
 Specyfikacja*.docx
+data/dataset/
+models/

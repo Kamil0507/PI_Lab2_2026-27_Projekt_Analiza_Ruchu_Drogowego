@@ -25,6 +25,11 @@ export default function ControlBar({ camera, session, onStarted, onError }) {
   const [stride, setStride] = useState(3)
   const [model, setModel] = useState('yolo26n.pt')
   const [busy, setBusy] = useState(false)
+  const [models, setModels] = useState([{ id: 'yolo26n.pt', label: 'YOLO26n (szybki)' }])
+
+  useEffect(() => {
+    api.models().then(setModels).catch(() => {})
+  }, [])
 
   useEffect(() => {
     api.videos().then(setVideos).catch(() => {})
@@ -91,10 +96,9 @@ export default function ControlBar({ camera, session, onStarted, onError }) {
                        onChange={(e) => setStride(e.target.value)} disabled={running} sx={{ width: 130 }}
                        slotProps={{ htmlInput: { min: 1, max: 10 } }} />
           </Tooltip>
-          <TextField select size="small" label="Model" value={model} onChange={(e) => setModel(e.target.value)}
-                     disabled={running} sx={{ minWidth: 200 }}>
-            <MenuItem value="yolo26n.pt">YOLO26n (szybki)</MenuItem>
-            <MenuItem value="yolo26s.pt">YOLO26s (dokładniejszy)</MenuItem>
+          <TextField select size="small" label="Model" value={running && session.model ? session.model : model}
+                     onChange={(e) => setModel(e.target.value)} disabled={running} sx={{ minWidth: 200 }}>
+            {models.map((m) => <MenuItem key={m.id} value={m.id}>{m.label}</MenuItem>)}
           </TextField>
         </>
       )}
