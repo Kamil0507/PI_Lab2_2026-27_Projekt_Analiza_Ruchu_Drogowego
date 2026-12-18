@@ -252,10 +252,10 @@ function Lanes({ lanes, zones }) {
               <Kv value={l ? l.vehicles : '–'} label="na pasie" />
               {/* z kalibracją kamery: kolejka w metrach i prędkość w km/h */}
               {l?.queue_m != null
-                ? <Kv value={`${l.queue_m} m`} label={`kolejka (${l.queue} poj.)`} />
+                ? <Tooltip title={`${l.queue} poj. w kolejce`}><div><Kv value={`${l.queue_m} m`} label="kolejka" /></div></Tooltip>
                 : <Kv value={l ? l.queue : '–'} label="w kolejce" />}
-              {l?.avg_speed_kmh != null
-                ? <Kv value={l.avg_speed_kmh} label="km/h" />
+              {l?.queue_m != null
+                ? <Kv value={l.avg_speed_kmh ?? '–'} label="km/h" />
                 : <Kv value={l?.avg_speed_px_s ?? '–'} label="px/s" />}
             </Box>
             <Tooltip title={`Płynność ${Math.round(fl * 100)}%`}>
